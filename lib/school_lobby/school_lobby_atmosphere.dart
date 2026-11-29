@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'pixelfx_engine.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
 
@@ -412,65 +413,88 @@ class SchoolLobbyAtmospherePainter {
         ..strokeWidth = 2.8,
     );
 
-    // 3. TABLE TENNIS COURT (Center-Right `768, 360, 364, 272`)
+    // 3. TABLE TENNIS COURT (Center-Right `768, 360, 364, 272`) — crisp Olympic court mat + 3D pixel Ping-Pong Table!
     const ttFloor = Rect.fromLTWH(768, 360, 364, 272);
     canvas.drawRRect(
       RRect.fromRectAndRadius(ttFloor, const Radius.circular(8)),
       Paint()
-        ..color = isNight ? const Color(0xFF334155) : const Color(0xFF9F1239).withValues(alpha: 0.22),
+        ..color = isNight
+            ? const Color(0xFF3F1D2E)
+            : const Color(0xFF9F1239).withValues(alpha: 0.78),
     );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(ttFloor, const Radius.circular(8)),
+      RRect.fromRectAndRadius(ttFloor.deflate(6), const Radius.circular(6)),
       Paint()
-        ..color = const Color(0xFFF8FAFC).withValues(alpha: 0.5)
+        ..color = isNight
+            ? const Color(0xFF4C1D35)
+            : const Color(0xFFBE123C).withValues(alpha: 0.72),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(ttFloor.deflate(6), const Radius.circular(6)),
+      Paint()
+        ..color = const Color(0xFFF8FAFC).withValues(alpha: 0.78)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0,
     );
-    // Ping-Pong Table (`896..1004, 466..526`)
+
+    // 3/4-Perspective Pixel-Art Tournament Ping-Pong Table (`896..1004, 464..528`)
     const tableRect = Rect.fromLTWH(896, 464, 108, 64);
-    // Table shadow & legs
+    final pxFill = Paint()..isAntiAlias = false;
+    // Soft grounded table shadow
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        tableRect.shift(const Offset(0, 8)),
-        const Radius.circular(4),
+        Rect.fromLTWH(894, 480, 112, 62),
+        const Radius.circular(6),
       ),
-      Paint()..color = Colors.black.withValues(alpha: 0.32),
+      Paint()..color = Colors.black.withValues(alpha: 0.36),
     );
-    canvas.drawRect(
-      const Rect.fromLTWH(904, 524, 6, 12),
-      Paint()..color = const Color(0xFF1E293B),
-    );
-    canvas.drawRect(
-      const Rect.fromLTWH(990, 524, 6, 12),
-      Paint()..color = const Color(0xFF1E293B),
-    );
-    // Blue table surface
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(tableRect, const Radius.circular(3)),
-      Paint()..color = const Color(0xFF1D4ED8),
-    );
+    // Steel folding legs, center wheel chassis & crossbar
+    pxFill.color = const Color(0xFF0F172A);
+    canvas.drawRect(const Rect.fromLTWH(904, 526, 6, 14), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(990, 526, 6, 14), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(944, 526, 12, 12), pxFill);
+    pxFill.color = const Color(0xFF475569);
+    canvas.drawRect(const Rect.fromLTWH(910, 532, 80, 3), pxFill);
+    // Thick dark-navy tabletop side apron (3D table depth!)
+    pxFill.color = const Color(0xFF0F172A);
+    canvas.drawRect(const Rect.fromLTWH(896, 524, 108, 7), pxFill);
+    pxFill.color = const Color(0xFF1E3A8A);
+    canvas.drawRect(const Rect.fromLTWH(897, 524, 106, 4), pxFill);
+    // Crisp Royal-Blue matte tournament tabletop surface + subtle top-left directional sheen
+    pxFill.color = const Color(0xFF1D4ED8);
+    canvas.drawRect(tableRect, pxFill);
+    pxFill.color = const Color(0xFF2563EB);
+    canvas.drawRect(const Rect.fromLTWH(898, 466, 104, 24), pxFill);
+    // Crisp white perimeter court lines & center doubles line
     canvas.drawRect(
       tableRect.deflate(3),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.92)
+        ..color = const Color(0xFFF8FAFC)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
+        ..strokeWidth = 2.0
+        ..isAntiAlias = false,
     );
-    // Center white divider line & ping-pong net
     canvas.drawLine(
       const Offset(899, 496),
       const Offset(1001, 496),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.7)
-        ..strokeWidth = 1.2,
+        ..color = Colors.white.withValues(alpha: 0.78)
+        ..strokeWidth = 1.4
+        ..isAntiAlias = false,
     );
-    canvas.drawLine(
-      const Offset(950, 460),
-      const Offset(950, 532),
-      Paint()
-        ..color = const Color(0xFFE2E8F0)
-        ..strokeWidth = 2.6,
-    );
+    // Elevated 3D Ping-Pong Mesh Net + Steel Clamps (posts slightly overhanging top & bottom)
+    pxFill.color = const Color(0xFF0F172A);
+    canvas.drawRect(const Rect.fromLTWH(947, 456, 6, 6), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(947, 528, 6, 6), pxFill);
+    pxFill.color = const Color(0xFF1E293B).withValues(alpha: 0.72);
+    canvas.drawRect(const Rect.fromLTWH(948, 460, 4, 70), pxFill);
+    // Crisp white top net tape + horizontal mesh rungs
+    pxFill.color = const Color(0xFFF8FAFC);
+    canvas.drawRect(const Rect.fromLTWH(949, 458, 2, 74), pxFill);
+    pxFill.color = const Color(0xFFCBD5E1).withValues(alpha: 0.75);
+    for (var ny = 464.0; ny <= 526.0; ny += 6.0) {
+      canvas.drawRect(Rect.fromLTWH(947, ny, 6, 1.2), pxFill);
+    }
 
     // Subtle inlaid hardwood court crests (non-intrusive architectural floor paint!)
     _paintCourtInlayTitle(canvas, 'SEPAK TAKRAW • 3v3', const Offset(400, 180));
@@ -495,7 +519,7 @@ class SchoolLobbyAtmospherePainter {
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  //  2. CAMPUS PARK FOUNTAIN + 9 SWIMMING FISHES + SWAYING TREES + VENDORS
+  //  2. CAMPUS PARK PIXELFX CASCADING STONE FOUNTAIN & ARTICULATED KOI POND
   // ═══════════════════════════════════════════════════════════════════════
 
   static void paintParkFountainAndFishes(
@@ -504,187 +528,524 @@ class SchoolLobbyAtmospherePainter {
     required double nightFactor,
   }) {
     const basinRect = Rect.fromLTWH(640, 396, 256, 168);
-    final basinRRect = RRect.fromRectAndRadius(basinRect, const Radius.circular(42));
+    final basinRRect = RRect.fromRectAndRadius(basinRect, const Radius.circular(46));
+    final pxFill = Paint()..isAntiAlias = false;
+    final pxGlow = Paint()
+      ..blendMode = BlendMode.plus
+      ..isAntiAlias = false;
 
-    // Stone coping rim & drop shadow
+    // 1. Chiseled Multi-Block Limestone Coping Rim & Ground Contact Shadow
     canvas.drawRRect(
-      basinRRect.shift(const Offset(0, 5)).inflate(9),
-      Paint()..color = Colors.black.withValues(alpha: 0.28),
+      basinRRect.shift(const Offset(2, 6)).inflate(11),
+      Paint()..color = Colors.black.withValues(alpha: 0.30),
     );
+    // Dark bottom-right stone bevel
+    canvas.drawRRect(
+      basinRRect.inflate(10),
+      Paint()..color = const Color(0xFF57534E),
+    );
+    // Warm chiseled stone body
     canvas.drawRRect(
       basinRRect.inflate(8),
-      Paint()..color = const Color(0xFFA8A29E),
+      Paint()..color = Color.lerp(const Color(0xFFA8A29E), const Color(0xFF57534E), nightFactor * 0.45)!,
     );
+    // Top-left sunlit stone coping highlight
     canvas.drawRRect(
-      basinRRect.inflate(8),
+      RRect.fromRectAndRadius(
+        basinRect.inflate(6).shift(const Offset(-1, -1)),
+        const Radius.circular(48),
+      ),
       Paint()
-        ..color = const Color(0xFF57534E)
+        ..color = Color.lerp(const Color(0xFFE7E5E4), const Color(0xFF94A3B8), nightFactor * 0.55)!
+            .withValues(alpha: 0.72)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0,
     );
+    // Chiseled mortar joints around coping stone perimeter
+    final jointPaint = Paint()
+      ..color = const Color(0xFF44403C).withValues(alpha: 0.55)
+      ..strokeWidth = 1.4;
+    for (var i = 0; i < 16; i++) {
+      final a = (i / 16.0) * math.pi * 2.0;
+      final ix = 768.0 + math.cos(a) * 124.0;
+      final iy = 480.0 + math.sin(a) * 80.0;
+      final ox = 768.0 + math.cos(a) * 134.0;
+      final oy = 480.0 + math.sin(a) * 88.0;
+      canvas.drawLine(Offset(ix, iy), Offset(ox, oy), jointPaint);
+    }
 
-    // Sparkling water basin gradient
-    final waterColorTop = Color.lerp(
-      const Color(0xFF38BDF8),
-      const Color(0xFF0C4A6E),
-      nightFactor,
-    )!;
-    final waterColorBot = Color.lerp(
-      const Color(0xFF0284C7),
-      const Color(0xFF082F49),
-      nightFactor,
-    )!;
+    // 2. Stepped Deep Pixel Water Basin (Outer Shallow Turquoise -> Mid Cerulean -> Deep Center)
+    final waterShallow = Color.lerp(const Color(0xFF38BDF8), const Color(0xFF0E7490), nightFactor)!;
+    final waterMid = Color.lerp(const Color(0xFF0284C7), const Color(0xFF0C4A6E), nightFactor)!;
+    final waterDeep = Color.lerp(const Color(0xFF0369A1), const Color(0xFF082F49), nightFactor)!;
+
+    // Inner sunken stone wall lip
     canvas.drawRRect(
-      basinRRect,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          basinRect.topCenter,
-          basinRect.bottomCenter,
-          [waterColorTop, waterColorBot],
-        ),
+      basinRRect.inflate(1.5),
+      Paint()..color = const Color(0xFF292524).withValues(alpha: 0.65),
+    );
+    canvas.drawRRect(basinRRect, Paint()..color = waterShallow);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(basinRect.deflate(9), const Radius.circular(38)),
+      Paint()..color = waterMid,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(basinRect.deflate(24), const Radius.circular(28)),
+      Paint()..color = waterDeep,
     );
 
-    // Nighttime underwater fountain LED glow
-    if (nightFactor > 0.2) {
-      canvas.drawCircle(
-        const Offset(768, 480),
-        74,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            const Offset(768, 480),
-            74,
-            [
-              const Color(0xFF38BDF8).withValues(alpha: 0.36 * nightFactor),
-              Colors.transparent,
-            ],
-          ),
-      );
+    // Subtle animated underwater caustic wave bands (quantized 2px pixel bars!)
+    pxFill.color = const Color(0xFFBAE6FD).withValues(alpha: 0.14 * (1.0 - nightFactor * 0.4));
+    for (var row = 0; row < 6; row++) {
+      final wy = 418.0 + row * 22.0;
+      final waveShift = math.sin(timeSec * 1.8 + row * 1.3) * 10.0;
+      canvas.drawRect(Rect.fromLTWH(684 + waveShift, wy, 36, 2), pxFill);
+      canvas.drawRect(Rect.fromLTWH(798 - waveShift, wy + 8, 42, 2), pxFill);
     }
 
-    // Animated water shimmer ripples
-    final ripple1 = (timeSec * 22.0) % 44.0;
-    final ripple2 = ((timeSec * 22.0) + 22.0) % 44.0;
-    for (final r in [ripple1, ripple2]) {
-      final alpha = (1.0 - r / 44.0) * 0.42;
+    // Nighttime warm underwater fountain uplighting (additive BlendMode.plus)
+    if (nightFactor > 0.15) {
+      pxGlow.color = const Color(0xFF38BDF8).withValues(alpha: 0.24 * nightFactor);
       canvas.drawOval(
-        Rect.fromCenter(
-          center: const Offset(768, 480),
-          width: 48 + r * 2.2,
-          height: 30 + r * 1.35,
-        ),
-        Paint()
-          ..color = Colors.white.withValues(alpha: alpha)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
+        Rect.fromCenter(center: const Offset(768, 480), width: 148, height: 96),
+        pxGlow,
       );
     }
 
-    // 9 Animated Small Swimming Fishes (Koi & Goldfish with wagging pixel tails!)
-    const fishColors = <Color>[
-      Color(0xFFF97316),
-      Color(0xFFFACC15),
-      Color(0xFFEF4444),
-      Color(0xFFF8FAFC),
-      Color(0xFFFB923C),
-      Color(0xFFFDE047),
-      Color(0xFFFB7185),
-      Color(0xFF38BDF8),
-      Color(0xFFF59E0B),
+    // 3. Articulated Pixel-Art Swimming Koi Fishes (9 Authentic Varieties with Sinuous Flex!)
+    const koiSpecs = <({
+      Color base,
+      Color mark,
+      Color fin,
+      double rx,
+      double ry,
+      double speed,
+      double dir,
+      double phase,
+      double scale,
+      bool tancho,
+    })>[
+      (base: Color(0xFFF8FAFC), mark: Color(0xFFDC2626), fin: Color(0xFFE2E8F0), rx: 94, ry: 54, speed: 0.42, dir: 1, phase: 0.0, scale: 1.05, tancho: false), // Kohaku
+      (base: Color(0xFFFACC15), mark: Color(0xFFF59E0B), fin: Color(0xFFFEF08A), rx: 82, ry: 46, speed: 0.48, dir: -1, phase: 1.1, scale: 0.96, tancho: false), // Yamabuki Gold
+      (base: Color(0xFFF8FAFC), mark: Color(0xFFEF4444), fin: Color(0xFFCBD5E1), rx: 102, ry: 56, speed: 0.36, dir: 1, phase: 2.2, scale: 1.00, tancho: true), // Tancho Red Crown
+      (base: Color(0xFFF97316), mark: Color(0xFF0F172A), fin: Color(0xFFFED7AA), rx: 74, ry: 40, speed: 0.54, dir: -1, phase: 3.1, scale: 0.92, tancho: false), // Hi Utsuri
+      (base: Color(0xFFF8FAFC), mark: Color(0xFFEA580C), fin: Color(0xFFF1F5F9), rx: 90, ry: 50, speed: 0.40, dir: 1, phase: 4.0, scale: 1.02, tancho: false), // Sanke
+      (base: Color(0xFFFDE047), mark: Color(0xFFEA580C), fin: Color(0xFFFEF9C3), rx: 68, ry: 36, speed: 0.50, dir: 1, phase: 4.9, scale: 0.86, tancho: false), // Kin Matsuba
+      (base: Color(0xFFFB7185), mark: Color(0xFFF8FAFC), fin: Color(0xFFFECDD3), rx: 98, ry: 52, speed: 0.38, dir: -1, phase: 5.7, scale: 0.94, tancho: false), // Sakura Ogon
+      (base: Color(0xFFE0F2FE), mark: Color(0xFF38BDF8), fin: Color(0xFFFFFFFF), rx: 78, ry: 44, speed: 0.46, dir: 1, phase: 0.6, scale: 0.90, tancho: false), // Asagi Platinum
+      (base: Color(0xFFEA580C), mark: Color(0xFFFACC15), fin: Color(0xFFFDE68A), rx: 86, ry: 48, speed: 0.44, dir: -1, phase: 2.7, scale: 0.98, tancho: false), // Orenji Ogon
     ];
-    for (var i = 0; i < fishColors.length; i++) {
-      final speed = 0.55 + (i % 3) * 0.22;
-      final dir = i.isEven ? 1.0 : -1.0;
-      final angle = timeSec * speed * dir + i * 0.72;
-      final rx = 62.0 + (i % 4) * 14.0;
-      final ry = 36.0 + (i % 3) * 11.0;
-      final fx = 768.0 + math.cos(angle) * rx;
-      final fy = 480.0 + math.sin(angle) * ry;
-      final heading = math.atan2(
-        math.cos(angle) * ry * dir,
-        -math.sin(angle) * rx * dir,
-      );
-      final tailWag = math.sin(timeSec * 12.0 + i * 1.9) * 0.35;
 
-      canvas.save();
-      canvas.translate(fx, fy);
-      canvas.rotate(heading);
-      // Fish shadow
-      canvas.drawOval(
-        const Rect.fromLTWH(-5, -1, 10, 4.5),
-        Paint()..color = Colors.black.withValues(alpha: 0.20),
+    for (var i = 0; i < koiSpecs.length; i++) {
+      final k = koiSpecs[i];
+      final ang = timeSec * k.speed * k.dir + k.phase;
+      // Gentle natural figure-eight wobble so Koi glide organically rather than robotic circles
+      final wobble = math.sin(ang * 2.0 + i) * 7.5;
+      final fx = 768.0 + math.cos(ang) * (k.rx + wobble);
+      final fy = 480.0 + math.sin(ang) * (k.ry + wobble * 0.5);
+      // Tangent heading via finite-difference so orientation ALWAYS matches velocity!
+      const eps = 0.04;
+      final angNext = ang + eps * k.dir;
+      final wobbleNext = math.sin(angNext * 2.0 + i) * 7.5;
+      final nx = 768.0 + math.cos(angNext) * (k.rx + wobbleNext);
+      final ny = 480.0 + math.sin(angNext) * (k.ry + wobbleNext * 0.5);
+      final heading = math.atan2(ny - fy, nx - fx);
+
+      _paintArticulatedPixelKoi(
+        canvas,
+        pos: Offset(fx, fy),
+        heading: heading,
+        baseColor: k.base,
+        markingColor: k.mark,
+        finColor: k.fin,
+        scale: k.scale,
+        tanchoCrown: k.tancho,
+        swimPhase: timeSec * 8.2 + i * 1.7,
+        nightFactor: nightFactor,
       );
-      // Fish body
-      canvas.drawOval(
-        const Rect.fromLTWH(-5.5, -2.6, 11.0, 5.2),
-        Paint()..color = fishColors[i],
-      );
-      // Wagging pixel tail fin
-      canvas.save();
-      canvas.translate(-5.2, 0);
-      canvas.rotate(tailWag);
-      final tailPath = Path()
-        ..moveTo(0, 0)
-        ..lineTo(-4.8, -3.2)
-        ..lineTo(-4.8, 3.2)
-        ..close();
-      canvas.drawPath(
-        tailPath,
-        Paint()..color = fishColors[i].withValues(alpha: 0.88),
-      );
-      canvas.restore();
-      canvas.restore();
     }
 
-    // Lily pads + pink lotus flowers floating gently
-    final bob = math.sin(timeSec * 2.0) * 1.4;
-    canvas.drawCircle(
-      Offset(688, 444 + bob),
-      11,
-      Paint()..color = const Color(0xFF15803D),
-    );
-    canvas.drawCircle(
-      Offset(691, 443 + bob),
-      3.8,
-      Paint()..color = const Color(0xFFF472B6),
-    );
-    canvas.drawCircle(
-      Offset(848, 522 - bob),
-      10,
-      Paint()..color = const Color(0xFF16A34A),
-    );
+    // 4. Notched Pixel Lily Pads & Layered Lotus Blossoms
+    final bob = math.sin(timeSec * 1.8) * 1.4;
+    _paintPixelLilyPad(canvas, Offset(678, 434 + bob), radius: 13.0, hasLotus: true, flip: false);
+    _paintPixelLilyPad(canvas, Offset(696, 450 - bob * 0.7), radius: 9.0, hasLotus: false, flip: true);
+    _paintPixelLilyPad(canvas, Offset(856, 524 - bob), radius: 12.5, hasLotus: true, flip: true);
+    _paintPixelLilyPad(canvas, Offset(838, 536 + bob * 0.6), radius: 8.5, hasLotus: false, flip: false);
 
-    // Central Carved Two-Tier Stone Fountain Pedestal
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(768, 484), width: 54, height: 34),
-      Paint()..color = const Color(0xFF78716C),
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(768, 476), width: 42, height: 24),
-      Paint()..color = const Color(0xFFD6D3D1),
-    );
-    canvas.drawRect(
-      const Rect.fromLTWH(760, 446, 16, 30),
-      Paint()..color = const Color(0xFFA8A29E),
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(768, 446), width: 26, height: 14),
-      Paint()..color = const Color(0xFFE7E5E4),
-    );
-
-    // Animated Cascading Fountain Water Arcs (4 parabolic streams + sparkle droplets!)
-    for (var jet = 0; jet < 4; jet++) {
-      final dxDir = (jet - 1.5) * 16.0;
-      for (var d = 0; d < 6; d++) {
-        final phase = ((timeSec * 1.9 + d / 6.0 + jet * 0.17) % 1.0);
-        final px = 768.0 + dxDir * phase;
-        final py = 442.0 - math.sin(phase * math.pi) * 26.0 + phase * 32.0;
-        canvas.drawCircle(
-          Offset(px, py),
-          2.2 * (1.0 - phase * 0.35),
-          Paint()..color = const Color(0xFFE0F2FE).withValues(alpha: 0.9 - phase * 0.4),
+    // 5. Concentric Expanding Splash Ripples where the 4 main water streams land in the pond!
+    const splashPoints = <Offset>[
+      Offset(728, 474),
+      Offset(808, 474),
+      Offset(744, 496),
+      Offset(792, 496),
+    ];
+    for (var s = 0; s < splashPoints.length; s++) {
+      final sp = splashPoints[s];
+      for (var ring = 0; ring < 2; ring++) {
+        final p = ((timeSec * 1.15 + s * 0.23 + ring * 0.5) % 1.0);
+        final inv = 1.0 - p;
+        final eased = 1.0 - inv * inv * inv;
+        final alpha = (1.0 - p) * 0.62;
+        canvas.drawOval(
+          Rect.fromCenter(center: sp, width: 8.0 + eased * 32.0, height: 4.0 + eased * 16.0),
+          Paint()
+            ..color = const Color(0xFFE0F2FE).withValues(alpha: alpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6,
         );
       }
     }
+
+    // 6. Sculpted Two-Tier Carved Stone Fountain Pedestal (`center: 768, 480`)
+    final stoneDark = Color.lerp(const Color(0xFF57534E), const Color(0xFF334155), nightFactor * 0.45)!;
+    final stoneMid = Color.lerp(const Color(0xFFA8A29E), const Color(0xFF64748B), nightFactor * 0.45)!;
+    final stoneLight = Color.lerp(const Color(0xFFE7E5E4), const Color(0xFF94A3B8), nightFactor * 0.45)!;
+
+    // Pedestal underwater shadow + octagonal submerged plinth
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(768, 490), width: 70, height: 38),
+      Paint()..color = Colors.black.withValues(alpha: 0.28),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(768, 484), width: 62, height: 34),
+      Paint()..color = stoneDark,
+    );
+    // Lower scalloped stone catch-basin (with gleaming water inside!)
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(768, 476), width: 58, height: 28),
+      Paint()..color = stoneMid,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(768, 474), width: 52, height: 22),
+      Paint()..color = stoneLight,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(768, 474), width: 44, height: 16),
+      Paint()..color = waterShallow,
+    );
+
+    // Fluted center column
+    pxFill.color = stoneDark;
+    canvas.drawRect(const Rect.fromLTWH(760, 444, 16, 30), pxFill);
+    pxFill.color = stoneMid;
+    canvas.drawRect(const Rect.fromLTWH(761, 444, 12, 28), pxFill);
+    pxFill.color = stoneLight;
+    canvas.drawRect(const Rect.fromLTWH(762, 444, 4, 28), pxFill);
+
+    // Upper carved bowl + turquoise water pool + finial spout
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(768, 445), width: 36, height: 18),
+      Paint()..color = stoneDark,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(768, 442), width: 34, height: 15),
+      Paint()..color = stoneLight,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(768, 442), width: 26, height: 10),
+      Paint()..color = const Color(0xFF7DD3FC),
+    );
+    // Top finial nozzle
+    pxFill.color = stoneDark;
+    canvas.drawRect(const Rect.fromLTWH(764, 430, 8, 12), pxFill);
+    pxFill.color = stoneLight;
+    canvas.drawRect(const Rect.fromLTWH(765, 430, 4, 10), pxFill);
+    canvas.drawCircle(const Offset(768, 429), 4.0, Paint()..color = stoneLight);
+
+    // 7. Shimmering Waterfall Curtain Sheets spilling smoothly from the upper bowl -> lower bowl -> pond!
+    final sheetShift = (timeSec * 28.0) % 8.0;
+    for (final cx in const <double>[754, 762, 774, 782]) {
+      // Upper bowl spill curtain
+      pxFill.color = const Color(0xFF38BDF8).withValues(alpha: 0.78);
+      canvas.drawRect(Rect.fromLTWH(cx - 2, 448, 4, 24), pxFill);
+      pxFill.color = const Color(0xFFE0F2FE).withValues(alpha: 0.88);
+      for (var wy = 448.0 + (sheetShift % 6.0); wy < 470.0; wy += 6.0) {
+        canvas.drawRect(Rect.fromLTWH(cx - 1, wy, 2, 3), pxFill);
+      }
+    }
+    for (final cx in const <double>[746, 756, 768, 780, 790]) {
+      // Lower basin spill curtain into Koi pond
+      pxFill.color = const Color(0xFF7DD3FC).withValues(alpha: 0.72);
+      canvas.drawRect(Rect.fromLTWH(cx - 2, 480, 4, 14), pxFill);
+      pxFill.color = Colors.white.withValues(alpha: 0.85);
+      canvas.drawRect(
+        Rect.fromLTWH(cx - 1, 481 + ((sheetShift + cx) % 6.0), 2, 3),
+        pxFill,
+      );
+    }
+
+    // 8. Continuous Arching Parabolic Water Jets (SMOOTH CASCADING STREAMS — ZERO DOTS!)
+    const jetConfigs = <({double dx, double peakH, double endY, double width})>[
+      (dx: -40.0, peakH: 30.0, endY: 474.0, width: 4.2), // Far-Left arch into pond
+      (dx: 40.0, peakH: 30.0, endY: 474.0, width: 4.2),  // Far-Right arch into pond
+      (dx: -24.0, peakH: 24.0, endY: 496.0, width: 3.6), // Front-Left arch into pond
+      (dx: 24.0, peakH: 24.0, endY: 496.0, width: 3.6),  // Front-Right arch into pond
+      (dx: -13.0, peakH: 20.0, endY: 443.0, width: 3.0), // Inner-Left into upper bowl
+      (dx: 13.0, peakH: 20.0, endY: 443.0, width: 3.0),  // Inner-Right into upper bowl
+    ];
+
+    const spoutOrigin = Offset(768.0, 428.0);
+    for (var j = 0; j < jetConfigs.length; j++) {
+      final jc = jetConfigs[j];
+      final jetPath = Path()..moveTo(spoutOrigin.dx, spoutOrigin.dy);
+      final ctrlX = spoutOrigin.dx + jc.dx * 0.52;
+      final ctrlY = spoutOrigin.dy - jc.peakH;
+      final endX = spoutOrigin.dx + jc.dx;
+      final endY = jc.endY;
+      jetPath.quadraticBezierTo(ctrlX, ctrlY, endX, endY);
+
+      // Outer translucent cerulean water volume
+      canvas.drawPath(
+        jetPath,
+        Paint()
+          ..color = const Color(0xFF38BDF8).withValues(alpha: 0.65)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = jc.width
+          ..strokeCap = StrokeCap.round,
+      );
+      // Inner bright aqua continuous core
+      canvas.drawPath(
+        jetPath,
+        Paint()
+          ..color = const Color(0xFFBAE6FD).withValues(alpha: 0.88)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = jc.width * 0.52
+          ..strokeCap = StrokeCap.round,
+      );
+
+      // Animated flowing white foam highlights racing seamlessly down the continuous stream!
+      for (var seg = 0; seg < 3; seg++) {
+        final t0 = ((timeSec * 1.45 + seg / 3.0 + j * 0.14) % 1.0);
+        final t1 = (t0 + 0.14).clamp(0.0, 1.0);
+        Offset bezierAt(double t) {
+          final u = 1.0 - t;
+          return Offset(
+            u * u * spoutOrigin.dx + 2 * u * t * ctrlX + t * t * endX,
+            u * u * spoutOrigin.dy + 2 * u * t * ctrlY + t * t * endY,
+          );
+        }
+        canvas.drawLine(
+          bezierAt(t0),
+          bezierAt(t1),
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.92 * (1.0 - t0 * 0.35))
+            ..strokeWidth = 1.6
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+
+      // PixelFX animated white splash crown where the stream plunges into the water!
+      final crownPulse = 0.5 + 0.5 * math.sin(timeSec * 11.0 + j * 1.7);
+      pxFill.color = const Color(0xFFE0F2FE).withValues(alpha: 0.92);
+      canvas.drawRect(Rect.fromCenter(center: Offset(endX, endY), width: 10 + crownPulse * 4, height: 3), pxFill);
+      pxFill.color = Colors.white;
+      canvas.drawRect(Rect.fromLTWH(endX - 4, endY - 3 - crownPulse * 2, 2, 3), pxFill);
+      canvas.drawRect(Rect.fromLTWH(endX + 2, endY - 3 - (1.0 - crownPulse) * 2, 2, 3), pxFill);
+      // Subtle additive sparkle glint at spout apex & splash
+      pxGlow.color = const Color(0xFFE0F2FE).withValues(alpha: 0.25 + 0.15 * crownPulse);
+      canvas.drawRect(Rect.fromCenter(center: Offset(endX, endY - 1), width: 12, height: 6), pxGlow);
+    }
+
+    // Center finial plume crown + additive light shimmer
+    final plumePulse = math.sin(timeSec * 9.0) * 2.0;
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(768, 425 - plumePulse * 0.4), width: 12, height: 7),
+      Paint()..color = const Color(0xFFE0F2FE).withValues(alpha: 0.92),
+    );
+    pxGlow.color = const Color(0xFFFFFFFF).withValues(alpha: 0.34);
+    canvas.drawCircle(const Offset(768, 425), 8, pxGlow);
+  }
+
+  /// Renders a hand-crafted articulated 3-segment PixelFX Koi fish with sinuous spine flex,
+  /// sweeping pectoral fins, forked caudal tail, distinct Koi markings, and underwater shadow!
+  static void _paintArticulatedPixelKoi(
+    Canvas canvas, {
+    required Offset pos,
+    required double heading,
+    required Color baseColor,
+    required Color markingColor,
+    required Color finColor,
+    required double scale,
+    required bool tanchoCrown,
+    required double swimPhase,
+    required double nightFactor,
+  }) {
+    final s = scale;
+    final bodyFlex = math.sin(swimPhase) * 2.1 * s;
+    final tailFlex = math.sin(swimPhase - 1.15) * 3.6 * s;
+    final finSweep = math.sin(swimPhase * 0.85) * 0.30;
+
+    canvas.save();
+    canvas.translate(pos.dx, pos.dy);
+
+    // Soft underwater wake ripple trailing behind the Koi
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(-math.cos(heading) * 10 * s, -math.sin(heading) * 10 * s),
+        width: 11 * s,
+        height: 5 * s,
+      ),
+      Paint()
+        ..color = const Color(0xFFE0F2FE).withValues(alpha: 0.22 * (1.0 - nightFactor * 0.4))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+
+    // 1. Underwater Depth Drop Shadow (offset straight down in world space!)
+    canvas.save();
+    canvas.translate(0, 6.0 * s);
+    canvas.rotate(heading);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: 15 * s, height: 6.2 * s),
+      Paint()..color = const Color(0xFF042F2E).withValues(alpha: 0.26),
+    );
+    canvas.restore();
+
+    // 2. Articulated Koi Body in local swim space (`+X` is forward nose!)
+    canvas.rotate(heading);
+    final fill = Paint()..isAntiAlias = false;
+
+    // Sweeping translucent side pectoral fins
+    for (final side in const <double>[-1.0, 1.0]) {
+      canvas.save();
+      canvas.translate(2.5 * s, side * 2.6 * s);
+      canvas.rotate(side * (0.55 + finSweep));
+      final finPath = Path()
+        ..moveTo(0, 0)
+        ..lineTo(-4.8 * s, side * 3.6 * s)
+        ..lineTo(-6.2 * s, side * 1.0 * s)
+        ..close();
+      canvas.drawPath(
+        finPath,
+        Paint()..color = finColor.withValues(alpha: 0.78),
+      );
+      canvas.restore();
+    }
+
+    // Forked oscillating caudal tail fin
+    final tailBase = Offset(-7.2 * s, bodyFlex * 0.65);
+    final tailTipY = tailFlex;
+    final tailPath = Path()
+      ..moveTo(tailBase.dx, tailBase.dy - 1.2 * s)
+      ..lineTo(-13.8 * s, tailTipY - 4.2 * s)
+      ..lineTo(-11.2 * s, tailTipY)
+      ..lineTo(-13.8 * s, tailTipY + 4.2 * s)
+      ..lineTo(tailBase.dx, tailBase.dy + 1.2 * s)
+      ..close();
+    canvas.drawPath(
+      tailPath,
+      Paint()..color = finColor.withValues(alpha: 0.88),
+    );
+
+    // Tapered rear tail-peduncle segment (flexes with `bodyFlex`)
+    final rearPath = Path()
+      ..moveTo(-1.0 * s, -3.2 * s)
+      ..quadraticBezierTo(-4.5 * s, bodyFlex * 0.5 - 2.4 * s, tailBase.dx, tailBase.dy - 1.3 * s)
+      ..lineTo(tailBase.dx, tailBase.dy + 1.3 * s)
+      ..quadraticBezierTo(-4.5 * s, bodyFlex * 0.5 + 2.4 * s, -1.0 * s, 3.2 * s)
+      ..close();
+    canvas.drawPath(rearPath, Paint()..color = baseColor);
+
+    // Broad sculpted Koi shoulders & rounded head (`-2..+8.5`)
+    final headBody = Path()
+      ..moveTo(8.5 * s, 0)
+      ..quadraticBezierTo(6.5 * s, -4.0 * s, 0.5 * s, -3.8 * s)
+      ..lineTo(-2.2 * s, -3.1 * s)
+      ..lineTo(-2.2 * s, 3.1 * s)
+      ..lineTo(0.5 * s, 3.8 * s)
+      ..quadraticBezierTo(6.5 * s, 4.0 * s, 8.5 * s, 0)
+      ..close();
+    canvas.drawPath(headBody, Paint()..color = baseColor);
+
+    // Authentic Koi dorsal markings (Tancho red crown OR Kohaku/Calico saddles!)
+    fill.color = markingColor;
+    if (tanchoCrown) {
+      canvas.drawCircle(Offset(4.2 * s, 0), 2.1 * s, fill);
+    } else {
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(2.0 * s, -0.4 * s), width: 5.5 * s, height: 4.4 * s),
+        fill,
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(-4.2 * s, bodyFlex * 0.35), width: 4.2 * s, height: 2.8 * s),
+        fill,
+      );
+    }
+
+    // Crisp white dorsal fin spine highlight along the back
+    canvas.drawLine(
+      Offset(2.5 * s, 0),
+      Offset(-5.0 * s, bodyFlex * 0.45),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.72)
+        ..strokeWidth = 1.2 * s
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Tiny crisp dark pixel eyes near snout
+    fill.color = const Color(0xFF0F172A);
+    canvas.drawRect(Rect.fromLTWH(5.2 * s, -2.5 * s, 1.5 * s, 1.5 * s), fill);
+    canvas.drawRect(Rect.fromLTWH(5.2 * s, 1.0 * s, 1.5 * s, 1.5 * s), fill);
+
+    canvas.restore();
+  }
+
+  /// Renders a notched pixel-art Lily Pad with optional layered pink/white Lotus flower.
+  static void _paintPixelLilyPad(
+    Canvas canvas,
+    Offset center, {
+    required double radius,
+    required bool hasLotus,
+    required bool flip,
+  }) {
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    if (flip) canvas.scale(-1, 1);
+
+    // Underwater pad shadow
+    canvas.drawCircle(
+      const Offset(1, 2.5),
+      radius,
+      Paint()..color = Colors.black.withValues(alpha: 0.22),
+    );
+    // Notched lily pad wedge
+    final padPath = Path()
+      ..moveTo(0, 0)
+      ..arcTo(
+        Rect.fromCircle(center: Offset.zero, radius: radius),
+        0.38,
+        math.pi * 2.0 - 0.72,
+        false,
+      )
+      ..close();
+    canvas.drawPath(padPath, Paint()..color = const Color(0xFF15803D));
+    canvas.drawPath(
+      padPath,
+      Paint()
+        ..color = const Color(0xFF4ADE80).withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+
+    if (hasLotus) {
+      for (var p = 0; p < 6; p++) {
+        final a = (p / 6.0) * math.pi * 2.0;
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset(math.cos(a) * 3.5, math.sin(a) * 3.5 - 1),
+            width: 5.0,
+            height: 3.2,
+          ),
+          Paint()..color = p.isEven ? const Color(0xFFF472B6) : const Color(0xFFFBCFE8),
+        );
+      }
+      canvas.drawCircle(
+        const Offset(0, -1),
+        2.0,
+        Paint()..color = const Color(0xFFFACC15),
+      );
+    }
+    canvas.restore();
   }
 
   /// Renders a lush multi-tiered Park Tree with smooth wind-swinging canopy & drifting leaves.
@@ -1132,81 +1493,141 @@ class SchoolLobbyAtmospherePainter {
     }
   }
 
-  /// Renders a visible pixel-art Hotdog, Palamig cup, or Cafeteria snack/drink in the avatar's hand!
+  /// Renders a visible pixel-art Hotdog, Palamig cup, or Cafeteria snack/drink in the avatar's hand
+  /// that visibly depletes bite-by-bite / sip-by-sip (`remainingFraction` 1.0 -> 0.0) and disappears cleanly!
   static void paintAvatarHeldTreatProp(
     Canvas canvas, {
     required Offset pos,
     required AvatarFacing facing,
     required String? treatId,
     required double timeSec,
+    double remainingFraction = 1.0,
   }) {
     final item = findCampusTreatById(treatId);
-    if (item == null) return;
+    if (item == null || remainingFraction <= 0.01) return;
 
+    final frac = remainingFraction.clamp(0.0, 1.0);
+    final fadeOut = frac < 0.14 ? (frac / 0.14).clamp(0.0, 1.0) : 1.0;
     final sideX = facing == AvatarFacing.left ? -10.5 : 10.5;
-    // Gentle periodic sip/bite raise every ~3.2s
-    final sipPhase = (timeSec % 3.2);
+    // Gentle periodic sip/bite raise every ~2.8s
+    final sipPhase = (timeSec % 2.8);
+    final isTakingBite = sipPhase < 0.65;
     final raiseY =
-        sipPhase < 0.7 ? -math.sin((sipPhase / 0.7) * math.pi) * 5.5 : 0.0;
+        isTakingBite ? -math.sin((sipPhase / 0.65) * math.pi) * 5.8 : 0.0;
     final anchor = Offset(pos.dx + sideX, pos.dy - 17.0 + raiseY);
+    final px = Paint()..isAntiAlias = false;
 
     if (item.isDrink) {
-      // Cup with straw
+      // Clear pixel cup shell whose drink level visibly drains down as `frac` decreases!
+      final cupRect = Rect.fromCenter(center: anchor, width: 8.0, height: 11.0);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: anchor, width: 7.5, height: 10.5),
-          const Radius.circular(2),
-        ),
-        Paint()..color = Color(item.primaryColor),
+        RRect.fromRectAndRadius(cupRect, const Radius.circular(2)),
+        Paint()..color = const Color(0xFFE2E8F0).withValues(alpha: 0.42 * fadeOut),
       );
+      final liquidH = (9.0 * (0.12 + 0.88 * frac)).clamp(1.5, 9.0);
+      final liquidRect = Rect.fromLTWH(
+        cupRect.left + 1.0,
+        cupRect.bottom - 1.0 - liquidH,
+        6.0,
+        liquidH,
+      );
+      px.color = Color(item.primaryColor).withValues(alpha: fadeOut);
+      canvas.drawRect(liquidRect, px);
+      // Cup outline + crisp dome lid + straw
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(cupRect, const Radius.circular(2)),
+        Paint()
+          ..color = const Color(0xFF0F172A).withValues(alpha: 0.65 * fadeOut)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      );
+      px.color = Colors.white.withValues(alpha: 0.92 * fadeOut);
       canvas.drawRect(
         Rect.fromCenter(
-            center: Offset(anchor.dx, anchor.dy - 5.2), width: 8.5, height: 2.2),
-        Paint()..color = Colors.white,
+            center: Offset(anchor.dx, anchor.dy - 5.4), width: 9.0, height: 2.0),
+        px,
       );
       canvas.drawLine(
         Offset(anchor.dx + 1, anchor.dy - 5.5),
-        Offset(anchor.dx + 3, anchor.dy - 10.5),
+        Offset(anchor.dx + 3.2, anchor.dy - 11.0),
         Paint()
-          ..color = Color(item.accentColor)
+          ..color = Color(item.accentColor).withValues(alpha: fadeOut)
           ..strokeWidth = 1.6,
       );
     } else if (item.vendorKind == 'hotdog') {
-      // Skewered Pinoy hotdog / waffle dog on stick
+      // Skewered Pinoy hotdog / waffle dog — eaten from top down exposing the bamboo stick!
       canvas.drawLine(
         Offset(anchor.dx, anchor.dy + 4),
         Offset(anchor.dx, anchor.dy - 10),
         Paint()
-          ..color = const Color(0xFFFDE68A)
+          ..color = const Color(0xFFFDE68A).withValues(alpha: fadeOut)
           ..strokeWidth = 1.5,
       );
+      final biteH = (11.0 * (0.20 + 0.80 * frac)).clamp(2.2, 11.0);
+      final dogBottom = anchor.dy + 1.5;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromCenter(
-              center: Offset(anchor.dx, anchor.dy - 4), width: 6.0, height: 11.0),
+          Rect.fromLTWH(anchor.dx - 3.0, dogBottom - biteH, 6.0, biteH),
           const Radius.circular(3),
         ),
-        Paint()..color = Color(item.primaryColor),
+        Paint()..color = Color(item.primaryColor).withValues(alpha: fadeOut),
       );
-      // Marshmallow tip or mustard squiggle
-      canvas.drawCircle(
-        Offset(anchor.dx, anchor.dy - 10.5),
-        2.3,
-        Paint()..color = Color(item.accentColor),
-      );
+      // Marshmallow tip disappears cleanly after the first ~25% is eaten!
+      if (frac > 0.72) {
+        canvas.drawCircle(
+          Offset(anchor.dx, dogBottom - biteH - 1.5),
+          2.2,
+          Paint()..color = Color(item.accentColor).withValues(alpha: fadeOut),
+        );
+      }
     } else {
-      // Cafeteria meal bowl / sandwich
+      // Cafeteria meal bowl / sandwich — food mound visibly shrinks as student eats!
+      final bowlRect = Rect.fromCenter(center: anchor, width: 11.0, height: 6.5);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: anchor, width: 10.5, height: 6.5),
-          const Radius.circular(2.5),
-        ),
-        Paint()..color = Color(item.primaryColor),
+        RRect.fromRectAndRadius(bowlRect, const Radius.circular(2.5)),
+        Paint()..color = Color(item.primaryColor).withValues(alpha: fadeOut),
       );
+      final foodW = (8.5 * (0.18 + 0.82 * frac)).clamp(2.0, 8.5);
+      final foodH = (3.2 * (0.30 + 0.70 * frac)).clamp(1.2, 3.2);
+      px.color = Color(item.accentColor).withValues(alpha: fadeOut);
       canvas.drawRect(
         Rect.fromCenter(
-            center: Offset(anchor.dx, anchor.dy - 2.5), width: 8.0, height: 2.5),
-        Paint()..color = Color(item.accentColor),
+          center: Offset(anchor.dx, anchor.dy - 2.4),
+          width: foodW,
+          height: foodH,
+        ),
+        px,
+      );
+      // Gentle rising pixel steam wisp while hot & fresh (`frac > 0.45`)
+      if (frac > 0.45) {
+        final steamPhase = (timeSec * 1.4) % 1.0;
+        px.color = Colors.white.withValues(alpha: (1.0 - steamPhase) * 0.55);
+        canvas.drawRect(
+          Rect.fromLTWH(
+            anchor.dx + math.sin(timeSec * 5.0) * 2.0 - 1,
+            anchor.dy - 6.0 - steamPhase * 8.0,
+            2,
+            2,
+          ),
+          px,
+        );
+      }
+    }
+
+    // PixelFX bite crumb / sip sparkle pop while actively eating or drinking!
+    if (isTakingBite && sipPhase > 0.22 && sipPhase < 0.56) {
+      final p = (sipPhase - 0.22) / 0.34;
+      final sparkCol = item.isDrink
+          ? const Color(0xFFBAE6FD)
+          : Color(item.accentColor);
+      px.color = sparkCol.withValues(alpha: (1.0 - p) * 0.85 * fadeOut);
+      canvas.drawRect(
+        Rect.fromLTWH(anchor.dx + sideX * 0.25 + p * 4, anchor.dy - 4 + p * 5, 2, 2),
+        px,
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(anchor.dx - p * 4, anchor.dy - 6 - p * 3, 2, 2),
+        px,
       );
     }
   }

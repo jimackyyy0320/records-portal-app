@@ -28,7 +28,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Para lamang sa mga banyagang mananaliksik',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_02',
@@ -42,7 +42,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Walang epekto sa kabuhayan ng pamilya',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_03',
@@ -56,7 +56,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Hindi sila sumulat ng anumang akda',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_04',
@@ -70,7 +70,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Walang pampublikong paaralan noong panahon ng Amerikano',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_05',
@@ -84,21 +84,21 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Termino ito para sa mga mangangalakal na Tsino',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_06',
     subject: 'PKLP TERM 2',
     question:
-        '[PKLP Term 2 Summative 1] Tama o Mali: Ang propagandang Greater East Asia Co-Prosperity Sphere ay ginamit ng mga Hapon bilang pagbabalatkayo na pinalalaya ang Asya mula sa mga Kanluranin.',
+        '[PKLP Term 2 Summative 1] Tama o Mali: Ang Greater East Asia Co-Prosperity Sphere ng mga Hapon ay tunay na nagbigay ng ganap na kalayaan at kasaganaan sa Pilipinas noong Ikalawang Digmaang Pandaigdig.',
     options: [
-      'TAMA — Ito ay tunay na nagbigay ng ganap na kalayaan at kasaganaan',
+      'TAMA — Nagbigay ito ng ganap na kalayaan at kasaganaan sa mga Pilipino',
       'MALI — Isa lamang itong propaganda upang pagtakpan ang imperyalistang pananakop ng Hapon',
       'Programa ito ng bansang Espanya noong 1565',
       'Kasunduan ito sa pagitan ng Pilipinas at Britanya',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_07',
@@ -112,7 +112,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ipinagkaloob lamang ito noong taong 2010',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_08',
@@ -126,7 +126,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Nangyari lamang ito noong ika-16 na siglo',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_09',
@@ -140,7 +140,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Hindi nakatulong ang panulat sa kasaysayan',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_10',
@@ -154,7 +154,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Walang lider ang kilusang Suffrage sa Pilipinas',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_11',
@@ -168,7 +168,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pagbibigay ng posisyon sa gobyerno sa mga katutubo',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_12',
@@ -182,7 +182,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Napadali nito ang pag-angkat ng pagkain mula sa Espanya',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_13',
@@ -196,7 +196,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Magtayo ng sariling malayang republika sa ibang bansa',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_14',
@@ -210,7 +210,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Naituro sa kanila na iwasan ang pulitika at sining',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_15',
@@ -224,7 +224,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pura Villanueva Kalaw',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_16',
@@ -238,7 +238,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Karapatang maging pari',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_17',
@@ -252,7 +252,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Sakdalista',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_18',
@@ -266,7 +266,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Protektahan ang karapatang pantao ng lahat ng Asyano',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_19',
@@ -280,7 +280,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Dahil hindi marunong magbasa ng Espanyol ang mga Pilipino',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_20',
@@ -294,7 +294,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pakikipagkalakalan sa mga sundalong Hapon',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_21',
@@ -308,7 +308,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Paggamit lamang ng armas at dahas upang makamit ang pansariling interes',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_22',
@@ -322,7 +322,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Greater East Asia Co-Prosperity Sphere',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_23',
@@ -336,7 +336,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Antonio Luna',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_24',
@@ -350,7 +350,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Gerilya',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_25',
@@ -364,7 +364,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Upang maiwasan ang pisikal na pagtatrabaho ng mga miyembro',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_26',
@@ -378,7 +378,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Armadong pananakop ng mga prayleng Espanyol',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_27',
@@ -392,7 +392,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pagsusulong ng madugong rebolusyon sa mga kalsada',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_28',
@@ -406,7 +406,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Sistemang Hacienda',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_29',
@@ -420,7 +420,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Katipunero',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s1_30',
@@ -434,7 +434,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pag-boycott sa mga banyagang produkto',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
 
   // ===========================================================================
@@ -452,7 +452,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Walang kinalaman sa checks and balances ang political dynasty',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_02',
@@ -466,7 +466,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ito ay batas na nagbabawal sa mga mall at subdibisyon',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_03',
@@ -480,7 +480,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ito ay batas tungkol sa pagbubuwis ng tabako',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_04',
@@ -494,7 +494,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Walang binagong Saligang Batas noong 1973',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_05',
@@ -508,7 +508,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ito ay batas para sa mga bangko at korporasyon',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_06',
@@ -522,7 +522,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Itinatag ito noong panahon ng mga Espanyol',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_07',
@@ -536,7 +536,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Walang kinalaman sa kalakalan ang Bell Trade Act',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_08',
@@ -550,7 +550,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Walang mensaheng panlipunan ang mga awiting ito',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_09',
@@ -564,7 +564,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Wala itong epekto sa halalan sa Pilipinas',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_10',
@@ -578,7 +578,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Komunismo',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_11',
@@ -592,7 +592,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pagbibitiw sa puwesto upang ibigay ito sa hindi kamag-anak',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_12',
@@ -606,7 +606,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Gloria Macapagal-Arroyo',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_13',
@@ -620,7 +620,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Republic Act 6657',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_14',
@@ -634,7 +634,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Desaparecidos',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_15',
@@ -648,7 +648,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ang mga magsasaka at manggagawa',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_16',
@@ -662,7 +662,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Magturo ng tamang pag-uugali at pagsunod sa batas para sa mga bata',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_17',
@@ -675,7 +675,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Wala silang pinagkaiba sa mata ng batas',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_18',
@@ -689,7 +689,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Jose Rizal at Marcelo H. del Pilar',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_19',
@@ -703,7 +703,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Encomienda System',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_20',
@@ -717,7 +717,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Sa pamamagitan ng pagbabayad ng mataas na buwis sa gobyerno',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_21',
@@ -731,7 +731,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pigilan ang mga kabataan na gumamit ng social media',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_22',
@@ -744,7 +744,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ipagbawal ang paglalagay ng pangalan o mukha ng politiko sa mga proyektong pinondohan ng buwis ng taumbayan',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_23',
@@ -758,7 +758,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ang mga relihiyosong hidwaan sa pagitan ng magkakaibang sekta',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_24',
@@ -772,7 +772,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pagpatay sa mga aktibista o sibilyan nang walang due process o paglilitis sa korte',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_25',
@@ -786,7 +786,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Historical Based (Petsa)',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_26',
@@ -800,7 +800,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Sobrang dami ng mga political party na tumatakbo sa halalan',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_27',
@@ -814,7 +814,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Sa pamamagitan ng paggawa ng kasunduang pangkapayapaan sa mga rebeldeng grupo',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_28',
@@ -828,7 +828,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Dapat silang ilipat sa ibang lalawigan kung hindi sila mananalo',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_t2_s2_29',
@@ -842,7 +842,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Simbolo ng matibay na pampublikong paaralan na ipinatayo ng gobyerno',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
 
   // ===========================================================================
@@ -860,7 +860,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Kultural na asimilasyon',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s1_02',
@@ -873,7 +873,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Lunan ng alaala',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s1_03',
@@ -887,7 +887,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pantayong pananaw',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s1_04',
@@ -901,7 +901,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Kasanggunian',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s1_05',
@@ -915,7 +915,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Teknikal na pagsusuri',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s1_06',
@@ -929,7 +929,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Kultural na anyo',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s1_07',
@@ -943,7 +943,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Kapuluan',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s1_08',
@@ -957,7 +957,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Kabundukan',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s2_01',
@@ -971,7 +971,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pakikipagkalakalan sa mga dayuhan sa pantalan',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s2_02',
@@ -985,7 +985,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Datu',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s2_03',
@@ -999,7 +999,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ang paglalakbay ng kaluluwa tawid-dagat patungo sa kabilang buhay',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s2_04',
@@ -1013,7 +1013,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Kapampangan',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s2_05',
@@ -1027,7 +1027,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Dahil pinapangarap nilang yumaman gamit ang telang ito',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s2_06',
@@ -1041,7 +1041,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Cuneiform',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pklp_s2_07',
@@ -1055,7 +1055,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'First Aid',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
 
   // ===========================================================================
@@ -1073,7 +1073,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'The history of ancient biological species',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_02',
@@ -1087,7 +1087,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Administration',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_03',
@@ -1101,7 +1101,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Authoritarianism',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_04',
@@ -1115,7 +1115,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Jurisdiction',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_05',
@@ -1129,7 +1129,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Promotion of private profit',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_06',
@@ -1143,7 +1143,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Anarchism',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_07',
@@ -1157,7 +1157,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Legitimate power',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_08',
@@ -1171,7 +1171,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Expert power',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_09',
@@ -1185,7 +1185,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'A teacher explains a lesson clearly',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_10',
@@ -1199,7 +1199,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Private control of all public utilities',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_11',
@@ -1213,7 +1213,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Expert power',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_12',
@@ -1227,7 +1227,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Conflict',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_13',
@@ -1241,7 +1241,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Resistance',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s1_14',
@@ -1255,7 +1255,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Agenda-setting',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
 
   // ===========================================================================
@@ -1273,7 +1273,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Sovereignty',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_02',
@@ -1287,7 +1287,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'It is a mythical society',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_03',
@@ -1301,7 +1301,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Cultural Globalization',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_04',
@@ -1315,7 +1315,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'The ability to appoint local officials',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_05',
@@ -1329,7 +1329,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Commonwealth',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_06',
@@ -1343,7 +1343,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'A local market selling imported goods',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_07',
@@ -1357,7 +1357,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Supreme Council',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_08',
@@ -1371,7 +1371,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Governor-General',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_09',
@@ -1385,7 +1385,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'It marked the start of the Japanese occupation',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_10',
@@ -1399,7 +1399,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Bell Trade Act',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_11',
@@ -1413,7 +1413,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Fidel V. Ramos',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_12',
@@ -1427,7 +1427,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Joseph E. Estrada',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_13',
@@ -1441,7 +1441,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Rodrigo Roa Duterte',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_14',
@@ -1455,7 +1455,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'By declaring Martial Law',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_15',
@@ -1469,7 +1469,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ordinance Power',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_16',
@@ -1483,7 +1483,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — The Senate must ratify it by 3/4 vote',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ppg_s2_17',
@@ -1497,7 +1497,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — The term of the President is 4 years',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
 
   // ===========================================================================
@@ -1515,7 +1515,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       '100 senators',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_02',
@@ -1529,7 +1529,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'The Speaker of the House',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_03',
@@ -1543,7 +1543,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       '75 years old',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_04',
@@ -1557,7 +1557,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Province',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_05',
@@ -1571,7 +1571,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'The process of privatizing government agencies to increase financial profits',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_06',
@@ -1585,7 +1585,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Transparency',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_07',
@@ -1599,7 +1599,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'It serves as a provisional military treaty',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_08',
@@ -1613,7 +1613,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Eminent domain balanced by due process of law',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_09',
@@ -1627,7 +1627,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Ordinance Power',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_10',
@@ -1641,7 +1641,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'The Speaker of the House must sign it alone',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_11',
@@ -1655,7 +1655,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'The Supreme Court, because judges manage state funds',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_12',
@@ -1669,7 +1669,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Shari\'a Courts',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_13',
@@ -1683,7 +1683,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'To give the Supreme Court the authority to vote alongside lawmakers',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_14',
@@ -1697,7 +1697,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Government budgets should be kept secret from citizens',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'pgp_t1_15',
@@ -1711,7 +1711,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Foreign trade corporations',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
 
   // ===========================================================================
@@ -1729,7 +1729,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — Only non-material culture exists',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_02',
@@ -1743,7 +1743,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — This is a law of thermodynamics',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_03',
@@ -1757,7 +1757,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — Ethnocentrism means having no culture',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_04',
@@ -1771,7 +1771,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — Political Science only began in the 20th century',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_05',
@@ -1785,7 +1785,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — They represent Ideal Culture',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_06',
@@ -1799,7 +1799,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Cultural Relativism',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_07',
@@ -1813,7 +1813,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Post-Industrial Society',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_08',
@@ -1827,7 +1827,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Mores',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_09',
@@ -1841,7 +1841,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Cultural Anthropology',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_10',
@@ -1855,7 +1855,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Random ; Isolated',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_11',
@@ -1869,7 +1869,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Learned',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_12',
@@ -1883,7 +1883,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Counter-culture',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_13',
@@ -1897,7 +1897,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Political Theory',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_14',
@@ -1911,7 +1911,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Jacques Derrida',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_15',
@@ -1925,7 +1925,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Cultural Integration',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_16',
@@ -1939,7 +1939,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Cultural Integration',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_17',
@@ -1953,7 +1953,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Cultural Relativism',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_18',
@@ -1967,7 +1967,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Applied Anthropology',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_19',
@@ -1981,7 +1981,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Social Psychology',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_20',
@@ -1995,7 +1995,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'George Murdock',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s1_21',
@@ -2009,7 +2009,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'William Graham Sumner',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
 
   // ===========================================================================
@@ -2027,7 +2027,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — Australopithecus invented electricity',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_02',
@@ -2041,7 +2041,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — That is called biological evolution',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_03',
@@ -2055,7 +2055,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — Group size has no effect on stability',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_04',
@@ -2069,7 +2069,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — Cooperatives are military tribunals',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_05',
@@ -2083,7 +2083,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — It is a type of geological fossil',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_06',
@@ -2097,7 +2097,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'FALSE — Neanderthals were marine fish',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_07',
@@ -2111,7 +2111,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Homo sapiens',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_08',
@@ -2125,7 +2125,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Homo floresiensis',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_09',
@@ -2139,7 +2139,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Pastoral Society',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_10',
@@ -2153,7 +2153,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Resocialization',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_11',
@@ -2167,7 +2167,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Smartphones and laptops',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_12',
@@ -2181,7 +2181,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Social groups are only found in schools, while aggregates are found in homes',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_13',
@@ -2195,7 +2195,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Family Household',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_14',
@@ -2209,7 +2209,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Reference Group',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_15',
@@ -2223,7 +2223,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'The group becomes a dyad',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_16',
@@ -2237,7 +2237,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Paternalistic Theory',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_17',
@@ -2251,7 +2251,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Advocacy NGO',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_18',
@@ -2265,7 +2265,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Appoint judges to the Supreme Court',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_19',
@@ -2279,7 +2279,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Workplace',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_20',
@@ -2293,7 +2293,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Coalition',
     ],
     correctIndex: 3,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'ucsp_s2_21',
@@ -2307,7 +2307,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Barangay',
     ],
     correctIndex: 2,
-    xpReward: 25,
+    xpReward: 15,
   ),
 
   // ===========================================================================
@@ -2325,7 +2325,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Epicurus',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'philo_02',
@@ -2339,7 +2339,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Petitio Principii (Begging the Question)',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'philo_03',
@@ -2353,7 +2353,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Utilitarianism',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'philo_04',
@@ -2367,7 +2367,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Social Darwinism',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'philo_05',
@@ -2381,7 +2381,7 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Only kings possess free will',
     ],
     correctIndex: 0,
-    xpReward: 25,
+    xpReward: 15,
   ),
   MiniQuizQuestion(
     id: 'philo_06',
@@ -2395,6 +2395,6 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Industrialism',
     ],
     correctIndex: 1,
-    xpReward: 25,
+    xpReward: 15,
   ),
 ];

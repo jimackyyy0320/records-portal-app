@@ -338,6 +338,9 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
   final PlayerSportActivity playerSportActivity;
   final int playerSportSide;
   final String? playerTreatId;
+  final double playerTreatRemainingFraction;
+  final double levelUpAnimProgress; // 0.0 (idle) -> 1.0 (end of celebration)
+  final int levelUpDisplayLevel;
 
   const SchoolLobbyCanvasPainter({
     super.repaint,
@@ -374,6 +377,9 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     this.playerSportActivity = PlayerSportActivity.none,
     this.playerSportSide = 0,
     this.playerTreatId,
+    this.playerTreatRemainingFraction = 1.0,
+    this.levelUpAnimProgress = 0.0,
+    this.levelUpDisplayLevel = 1,
   });
 
   CampusDaylightState get _effectiveDaylight =>
@@ -871,7 +877,11 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       }
     }
 
-    // 2. Room-specific architectural features (harmonized colors — NO neon clutter!)
+    // 2. Render Guided Walk Paths FIRST (`walkPathsForRoom(currentRoom)`) so architectural
+    //    features like Sports Courts, Ping-Pong Table, and Park Fountain ALWAYS render cleanly ON TOP!
+    _paintGuidedWalkPaths(canvas, pixelPaint);
+
+    // 3. Room-specific architectural features (harmonized colors — NO neon clutter!)
     if (currentRoom == LobbyRoomId.mainLobby) {
       // Subtle inlaid golden school crest medallion at spawn center
       canvas.drawCircle(
@@ -941,9 +951,6 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         Paint()..color = const Color(0xFF78350F).withValues(alpha: 0.12),
       );
     }
-
-    // 3. Render Guided Walk Paths (`walkPathsForRoom(currentRoom)`)
-    _paintGuidedWalkPaths(canvas, pixelPaint);
 
     // 3b. Meadow tufts in Park & sunlit/moonlit window shafts in indoor rooms
     if (currentRoom == LobbyRoomId.park) {
@@ -2003,6 +2010,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     PlayerSportActivity sportActivity = PlayerSportActivity.none,
     int sportSide = 0,
     String? treatId,
+    double treatRemainingFraction = 1.0,
   }) {
     final tSec = _effectiveTimeSec;
     // 60 FPS animated sports body offset (jump arc / lateral footwork shuffle)
@@ -2379,6 +2387,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
           facing: facing,
           treatId: treatId,
           timeSec: tSec,
+          remainingFraction: treatRemainingFraction,
         );
       }
     }
@@ -2770,6 +2779,54 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
   }
 
   void _drawPlayer(Canvas canvas, Paint pixelPaint) {
+    final isLevelingUp = levelUpAnimProgress > 0.0 && levelUpAnimProgress < 1.0;
+
+    // 1. PixelFX Level-Up Back Layer (Golden Pillar of Light + Expanding Ground Magic Rune Ring)
+    if (isLevelingUp) {
+      _paintLevelUpAuraBack(canvas, playerPos, levelUpAnimProgress);
+    }
+
+    // 2. Unity + PixelFX Character Level-Up Victory Hop, Squash-and-Stretch & Golden Hero Rim!
+    double levelLiftY = 0.0;
+    double levelScaleY = 1.0;
+    double levelScaleX = 1.0;
+    double levelTilt = 0.0;
+    if (isLevelingUp) {
+      final t = levelUpAnimProgress;
+      if (t < 0.14) {
+        // Phase 1: Anticipation crouch squash
+        final u = t / 0.14;
+        levelScaleY = ui.lerpDouble(1.0, 0.84, math.sin(u * math.pi * 0.5))!;
+        levelScaleX = 1.0 / math.sqrt(levelScaleY);
+      } else if (t < 0.56) {
+        // Phase 2: Main joyful victory jump & heroic levitation spin-bounce!
+        final u = (t - 0.14) / 0.42;
+        levelLiftY = -math.sin(u * math.pi) * 20.0;
+        levelScaleY = 1.0 + math.sin(u * math.pi) * 0.14;
+        levelScaleX = 1.0 / math.sqrt(levelScaleY);
+        levelTilt = math.sin(u * math.pi * 2.0) * 0.11;
+      } else if (t < 0.82) {
+        // Phase 3: Celebratory second mini-hop!
+        final u = (t - 0.56) / 0.26;
+        levelLiftY = -math.sin(u * math.pi) * 9.0;
+        levelScaleY = 1.0 + math.sin(u * math.pi) * 0.08;
+        levelScaleX = 1.0 / math.sqrt(levelScaleY);
+      } else {
+        // Phase 4: Crisp landing squash & recovery
+        final u = (t - 0.82) / 0.18;
+        levelScaleY = 1.0 - math.sin(u * math.pi) * 0.10;
+        levelScaleX = 1.0 / math.sqrt(levelScaleY);
+      }
+    }
+
+    if (isLevelingUp) {
+      canvas.save();
+      canvas.translate(playerPos.dx, playerPos.dy + 4 + levelLiftY);
+      canvas.rotate(levelTilt);
+      canvas.scale(levelScaleX, levelScaleY);
+      canvas.translate(-playerPos.dx, -(playerPos.dy + 4));
+    }
+
     _drawCharacterWithRestState(
       canvas,
       sheet: playerSheet,
@@ -2781,7 +2838,34 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       sportActivity: playerSportActivity,
       sportSide: playerSportSide,
       treatId: playerTreatId,
+      treatRemainingFraction: playerTreatRemainingFraction,
     );
+
+    if (isLevelingUp) {
+      // 1-2 frame PixelFX white-gold contact flash on liftoff + subtle golden rim halo
+      final t = levelUpAnimProgress;
+      if (t >= 0.13 && t <= 0.22) {
+        canvas.drawRect(
+          Rect.fromCenter(
+            center: Offset(playerPos.dx, playerPos.dy - 22),
+            width: 24,
+            height: 42,
+          ),
+          Paint()
+            ..color = const Color(0x66FFFBEB)
+            ..blendMode = BlendMode.plus,
+        );
+      }
+      canvas.restore();
+
+      // 3. PixelFX Level-Up Front Layer (Rising Golden Helix Ribbons, 22 Seeded Stars & Banner!)
+      _paintLevelUpAuraFront(
+        canvas,
+        playerPos,
+        levelUpAnimProgress,
+        levelUpDisplayLevel,
+      );
+    }
 
     // SpriteCast `"feet in the grass"` foreground strip in Campus Park grass areas
     if (currentRoom == LobbyRoomId.park && !playerRestState.isResting) {
@@ -2802,13 +2886,13 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         ? playerSportActivity.label
         : (playerRestState.isResting ? playerRestState.label : baseRole);
 
-    // Compact Nameplate
+    // Compact Nameplate (tracks victory jump elevation smoothly!)
     _drawFloatingNameplate(
       canvas,
-      anchor: Offset(playerPos.dx, playerPos.dy - 54),
+      anchor: Offset(playerPos.dx, playerPos.dy - 54 + levelLiftY),
       name: playerName,
       roleTag: roleWithStatus,
-      isGoldTag: isFaculty,
+      isGoldTag: isFaculty || isLevelingUp,
       badgeIcon: equippedBadgeIcon,
     );
 
@@ -2816,7 +2900,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     if (playerThoughtText != null && playerThoughtText!.trim().isNotEmpty) {
       _drawCloudThoughtBubble(
         canvas,
-        anchor: Offset(playerPos.dx, playerPos.dy - 78),
+        anchor: Offset(playerPos.dx, playerPos.dy - 78 + levelLiftY),
         text: playerThoughtText!,
         isHighlighted: true,
       );
@@ -2837,6 +2921,162 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         Offset(playerPos.dx + 14, playerPos.dy - 68 - rise),
       );
     }
+  }
+
+  /// PixelFX Back-Layer Level-Up Aura: Golden Pillar of Light + `easeOutQuart` Ground Rune Ring!
+  void _paintLevelUpAuraBack(Canvas canvas, Offset pos, double t) {
+    final inv = 1.0 - t.clamp(0.0, 1.0);
+    final eased = 1.0 - inv * inv * inv * inv;
+    final pillarAlpha =
+        (t < 0.18 ? t / 0.18 : (1.0 - (t - 0.18) / 0.82)).clamp(0.0, 1.0);
+    final glow = Paint()
+      ..blendMode = BlendMode.plus
+      ..isAntiAlias = false;
+    final px = Paint()..isAntiAlias = false;
+
+    // Translucent Golden Pillar of Light rising behind the avatar
+    final pillarW = 26.0 + math.sin(t * math.pi) * 14.0;
+    final pillarH = 92.0 * (0.4 + 0.6 * eased);
+    glow.color = const Color(0xFFF59E0B).withValues(alpha: 0.24 * pillarAlpha);
+    canvas.drawRect(
+      Rect.fromLTWH(pos.dx - pillarW * 0.5, pos.dy + 4 - pillarH, pillarW, pillarH),
+      glow,
+    );
+    glow.color = const Color(0xFFFEF08A).withValues(alpha: 0.30 * pillarAlpha);
+    canvas.drawRect(
+      Rect.fromLTWH(pos.dx - pillarW * 0.24, pos.dy + 4 - pillarH, pillarW * 0.48, pillarH),
+      glow,
+    );
+
+    // Expanding Ground-Plane Quantized Pixel Magic Rune Ellipse
+    final rx = 14.0 + eased * 38.0;
+    final ry = rx * 0.44;
+    for (var i = 0; i < 24; i++) {
+      final a = (i / 24.0) * math.pi * 2.0 + t * 2.4;
+      final sx = ((pos.dx + math.cos(a) * rx) * 0.5).round() * 2.0;
+      final sy = ((pos.dy + 4 + math.sin(a) * ry) * 0.5).round() * 2.0;
+      final bx = (sx * 0.5).round() & 3;
+      final by = (sy * 0.5).round() & 3;
+      final th = (kBayer4x4[by * 4 + bx] + 0.5) / 16.0;
+      if (pillarAlpha * 1.15 < th) continue;
+      px.color = i.isEven ? const Color(0xFFFACC15) : const Color(0xFFFFFBEB);
+      canvas.drawRect(Rect.fromLTWH(sx, sy, 2, 2), px);
+    }
+  }
+
+  /// PixelFX Front-Layer Level-Up Burst: Dual Rising Golden Helices, 22 Seeded Pixel Stars
+  /// (Bayer 4×4 dithered), and Popping `★ LEVEL UP! LV. X ★` Pixel Banner!
+  void _paintLevelUpAuraFront(
+    Canvas canvas,
+    Offset pos,
+    double t,
+    int displayLevel,
+  ) {
+    final fade = (t < 0.72 ? 1.0 : (1.0 - (t - 0.72) / 0.28)).clamp(0.0, 1.0);
+    final px = Paint()..isAntiAlias = false;
+    final glow = Paint()
+      ..blendMode = BlendMode.plus
+      ..isAntiAlias = false;
+
+    // 1. Two counter-rotating Golden Helix Sparkle Ribbons spiraling upward!
+    for (var strand = 0; strand < 2; strand++) {
+      for (var k = 0; k < 10; k++) {
+        final localT = (t * 1.35 - k * 0.045).clamp(0.0, 1.0);
+        if (localT <= 0.02 || localT >= 0.96) continue;
+        final ang = localT * math.pi * 4.5 + strand * math.pi;
+        final rad = 20.0 * (1.0 - localT * 0.45);
+        final sx = ((pos.dx + math.cos(ang) * rad) * 0.5).round() * 2.0;
+        final sy = ((pos.dy + 4 - localT * 68.0) * 0.5).round() * 2.0;
+        final sFade = (1.0 - localT) * fade;
+        final bx = (sx * 0.5).round() & 3;
+        final by = (sy * 0.5).round() & 3;
+        if (sFade < (kBayer4x4[by * 4 + bx] + 0.5) / 16.0) continue;
+        final sz = k < 3 ? 4.0 : 2.0;
+        px.color = k < 2
+            ? const Color(0xFFFFFFFF)
+            : (strand == 0 ? const Color(0xFFFACC15) : const Color(0xFF38BDF8));
+        canvas.drawRect(Rect.fromLTWH(sx, sy, sz, sz), px);
+      }
+    }
+
+    // 2. 22 Deterministic Seeded Rising Pixel Stars (`PixelFxRng` + Bayer fade!)
+    final rng = PixelFxRng(77713 + displayLevel * 97);
+    for (var i = 0; i < 22; i++) {
+      final delay = rng.range(0.0, 0.30);
+      final st = ((t - delay) / (1.0 - delay)).clamp(0.0, 1.0);
+      if (st <= 0.0 || st >= 0.96) continue;
+      final spreadX = rng.range(-34.0, 34.0);
+      final riseSpd = rng.range(38.0, 86.0);
+      final sx = ((pos.dx + spreadX * (0.4 + st * 0.7)) * 0.5).round() * 2.0;
+      final sy = ((pos.dy - 4 - riseSpd * st) * 0.5).round() * 2.0;
+      final sFade = (1.0 - st) * fade;
+      final bx = (sx * 0.5).round() & 3;
+      final by = (sy * 0.5).round() & 3;
+      if (sFade * 1.15 < (kBayer4x4[by * 4 + bx] + 0.5) / 16.0) continue;
+      final col = i % 3 == 0
+          ? const Color(0xFFFFFFFF)
+          : (i % 3 == 1 ? const Color(0xFFFACC15) : const Color(0xFF38BDF8));
+      px.color = col;
+      if (i % 4 == 0 && sFade > 0.45) {
+        // 4-point pixel star cross!
+        canvas.drawRect(Rect.fromLTWH(sx - 2, sy, 6, 2), px);
+        canvas.drawRect(Rect.fromLTWH(sx, sy - 2, 2, 6), px);
+        glow.color = col.withValues(alpha: 0.28 * sFade);
+        canvas.drawRect(Rect.fromLTWH(sx - 3, sy - 3, 8, 8), glow);
+      } else {
+        canvas.drawRect(Rect.fromLTWH(sx, sy, 2, 2), px);
+      }
+    }
+
+    // 3. Crisp Floating `★ LEVEL UP! LV. X ★` Pixel-Outlined Banner!
+    final pop = t < 0.16 ? (0.65 + (t / 0.16) * 0.42) : 1.0;
+    final bannerY = pos.dy - 82.0 - t * 18.0;
+    final tp = TextPainter(
+      text: TextSpan(
+        text: '★ LEVEL UP! LV. $displayLevel ★',
+        style: TextStyle(
+          color: const Color(0xFFFEF08A).withValues(alpha: fade),
+          fontSize: 11.5 * pop,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.9,
+          shadows: [
+            Shadow(
+              color: const Color(0xFF78350F).withValues(alpha: fade),
+              offset: const Offset(1.5, 1.5),
+            ),
+            Shadow(
+              color: Colors.black.withValues(alpha: fade * 0.9),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final pill = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(pos.dx, bannerY),
+        width: tp.width + 18,
+        height: tp.height + 8,
+      ),
+      const Radius.circular(99),
+    );
+    canvas.drawRRect(
+      pill,
+      Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.88 * fade),
+    );
+    canvas.drawRRect(
+      pill,
+      Paint()
+        ..color = const Color(0xFFFACC15).withValues(alpha: 0.95 * fade)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    tp.paint(
+      canvas,
+      Offset(pill.center.dx - tp.width / 2, pill.center.dy - tp.height / 2),
+    );
   }
 
   /// Renders a crisp RPG Cloud Thought Bubble (`💭`) with trailing thought circles (`o` `O`)

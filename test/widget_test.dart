@@ -351,7 +351,9 @@ void main() {
       expect(
           service.progress.completedReviewerIds.contains(addedRev.id), isTrue);
       expect(service.progress.xp, 225); // 150 + 75 XP
-      expect(service.progress.level, 3);
+      // Steep progressive XP curve: Level 1 -> 2 requires 250 XP!
+      expect(service.progress.level, 1);
+      expect(service.progress.xpNeededForNextLevel, 250);
       expect(service.progress.rankTitle, isNotEmpty);
 
       // 4. Small Mystery Chest Pop-Quiz: +20 XP, 2-minute cooldown, and 5-question Treasure Hunter badge
@@ -3444,11 +3446,15 @@ void main() {
       expect(dp.discoveredChamberIds, containsAll(<String>['act1_c3_sanctuary', 'act4_c1_viaduct']));
       expect(dp.defeatedBossIds, containsAll(<String>['boss_datu_makisig', 'boss_valdes']));
 
-      // 2. Verify LobbyDataService.awardDungeonXp adds Portal XP cleanly
+      // 2. Verify LobbyDataService.awardDungeonXp adds Portal XP cleanly (capped at 60 XP/day anti-farm!)
       await LobbyDataService.instance.init('2024-00777');
       final xpBefore = LobbyDataService.instance.progress.xp;
-      await LobbyDataService.instance.awardDungeonXp(75);
-      expect(LobbyDataService.instance.progress.xp, xpBefore + 75);
+      final granted = await LobbyDataService.instance.awardDungeonXp(75);
+      expect(granted, LobbyDataService.kDailyDungeonXpCap);
+      expect(
+        LobbyDataService.instance.progress.xp,
+        xpBefore + LobbyDataService.kDailyDungeonXpCap,
+      );
 
       // 3. Full SovereignDungeonScreen Widget Pump: Title -> Live 60 FPS Dungeon -> Touch Controls -> World Map
       const customLook = LobbyAvatarLook(
@@ -4074,7 +4080,7 @@ void main() {
 
       // 1. Build rich student state across School Lobby, Avatar, Dungeon Missions, and Custom Controls!
       await LobbyDataService.instance.init(studentSession.id);
-      await LobbyDataService.instance.awardDungeonXp(420);
+      await LobbyDataService.instance.awardDungeonXp(60);
       await AvatarSpriteCache.instance.saveLook(
         studentSession.id,
         const LobbyAvatarLook(
@@ -4152,7 +4158,7 @@ void main() {
 
       // Verify 100% zero-loss restoration across ALL 4 domains!
       await LobbyDataService.instance.init(studentSession.id);
-      expect(LobbyDataService.instance.progress.xp, 420);
+      expect(LobbyDataService.instance.progress.xp, 60);
       final restoredLook = await AvatarSpriteCache.instance.loadSavedLook(
         studentSession.id,
         isFaculty: false,
@@ -4875,6 +4881,84 @@ void main() {
       expect(find.text('🔒 IN USE'), findsNWidgets(2)); // Both Badminton 1v1 & 2v2 locked!
       expect(tester.takeException(), isNull);
       sports.resetForTesting();
+    },
+  );
+
+  test(
+    'v3.2 Anti-Farm XP Caps, Steep Progressive Level Curve, Teacher Quiz Grading, Treat Expiry & Zero TT Walk-Path Overlap',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = LobbyDataService.instance;
+      await service.init('2026-88001');
+
+      // 1. Steep Progressive Level Curve verification (Lv1->2: 250, Lv2->3: 450, Lv3->4: 750)
+      expect(StudentLobbyProgress.xpNeededForLevel(1), 250);
+      expect(StudentLobbyProgress.xpNeededForLevel(2), 450);
+      expect(StudentLobbyProgress.xpNeededForLevel(3), 750);
+      expect(const StudentLobbyProgress(xp: 249).level, 1);
+      expect(const StudentLobbyProgress(xp: 250).level, 2);
+      expect(const StudentLobbyProgress(xp: 699).level, 2);
+      expect(const StudentLobbyProgress(xp: 700).level, 3);
+      expect(const StudentLobbyProgress(xp: 1450).level, 4);
+
+      // 2. Wrong Teacher Quiz choice ALWAYS gives 0 XP and locks cooldown!
+      final q = service.pickRandomQuestionForSmallChest('small_chest_1');
+      final wrongIdx = (q.correctIndex + 1) % q.options.length;
+      final xpBeforeWrong = service.progress.xp;
+      final wasCorrect = await service.submitSmallChestQuizAnswer(
+        smallChestId: 'small_chest_1',
+        question: q,
+        selectedIndex: wrongIdx,
+      );
+      expect(wasCorrect, isFalse);
+      expect(service.lastAwardedQuizXp, 0);
+      expect(service.progress.xp, xpBeforeWrong);
+
+      // 3. Anti-Farm Daily Teacher Quiz Cap (45 XP/day max = 3 x 15 XP)
+      var totalQuizXp = 0;
+      for (var i = 2; i <= 6; i++) {
+        final chestId = 'small_chest_$i';
+        final mq = service.pickRandomQuestionForSmallChest(chestId);
+        final ok = await service.submitSmallChestQuizAnswer(
+          smallChestId: chestId,
+          question: mq,
+          selectedIndex: mq.correctIndex,
+        );
+        expect(ok, isTrue);
+        totalQuizXp += service.lastAwardedQuizXp;
+      }
+      expect(totalQuizXp, LobbyDataService.kDailyQuizXpCap);
+
+      // 4. Anti-Farm Daily Sports XP Cap (30 XP/day) + 3-minute cooldown
+      final t0 = DateTime.now().millisecondsSinceEpoch;
+      final s1 = await service.awardSportsMatchXp(xp: 8, nowMs: t0);
+      expect(s1.xpGranted, 8);
+      final sTooSoon = await service.awardSportsMatchXp(xp: 8, nowMs: t0 + 10000);
+      expect(sTooSoon.xpGranted, 0);
+      expect(sTooSoon.capReason, isNotNull);
+
+      // 5. Food/Drink Treat visibly expires & clears over time
+      final bought = await service.purchaseCampusTreat(
+        treatId: 'hotdog_stick',
+        xpCost: 5,
+        durationMs: 60 * 1000,
+      );
+      expect(bought, isTrue);
+      expect(service.progress.hasActiveTreat, isTrue);
+      expect(service.progress.treatRemainingFraction, greaterThan(0.5));
+
+      // 6. Zero Walk-Path overlap with Table Tennis Table & all 3 Sports Complex courts!
+      final sportsPaths = walkPathsForRoom(LobbyRoomId.sportsComplex);
+      const ttTable = Rect.fromLTWH(896, 464, 108, 64);
+      const ttCourt = Rect.fromLTWH(768, 360, 364, 272);
+      const sepakCourt = Rect.fromLTWH(168, 192, 464, 244);
+      const badmCourt = Rect.fromLTWH(168, 556, 464, 252);
+      for (final seg in sportsPaths) {
+        expect(seg.rect.overlaps(ttTable), isFalse);
+        expect(seg.rect.overlaps(ttCourt), isFalse);
+        expect(seg.rect.overlaps(sepakCourt), isFalse);
+        expect(seg.rect.overlaps(badmCourt), isFalse);
+      }
     },
   );
 }

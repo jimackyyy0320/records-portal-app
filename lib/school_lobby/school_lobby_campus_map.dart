@@ -354,15 +354,32 @@ const List<LobbyWalkPathSegment> _kV3FacultyPaths = <LobbyWalkPathSegment>[
 ];
 
 const List<LobbyWalkPathSegment> _kV3SportsComplexPaths = <LobbyWalkPathSegment>[
-  // Main East-to-Center Gym Concourse
+  // Central Spine separating West Courts (Sepak Takraw / Badminton) & East Table Tennis
   LobbyWalkPathSegment(
-    rect: Rect.fromLTWH(648, 476, 768, 72),
+    rect: Rect.fromLTWH(656, 160, 68, 696),
     style: 'wood_aisle',
     borderColor: 0xFFB45309,
   ),
-  // Central Spine separating West Courts & East Table Tennis
+  // North Bypass Aisle cleanly ABOVE the Table Tennis court (`y < 330`)
   LobbyWalkPathSegment(
-    rect: Rect.fromLTWH(652, 160, 80, 720),
+    rect: Rect.fromLTWH(656, 268, 560, 56),
+    style: 'wood_aisle',
+    borderColor: 0xFFB45309,
+  ),
+  // South Bypass Aisle cleanly BELOW the Table Tennis court (`y > 664`)
+  LobbyWalkPathSegment(
+    rect: Rect.fromLTWH(656, 672, 560, 56),
+    style: 'wood_aisle',
+    borderColor: 0xFFB45309,
+  ),
+  // East Perimeter Concourse connecting North & South bypasses to the Main Lobby Door (`x > 1156`, zero overlap with TT court!)
+  LobbyWalkPathSegment(
+    rect: Rect.fromLTWH(1160, 268, 56, 460),
+    style: 'wood_aisle',
+    borderColor: 0xFFB45309,
+  ),
+  LobbyWalkPathSegment(
+    rect: Rect.fromLTWH(1160, 472, 264, 68),
     style: 'wood_aisle',
     borderColor: 0xFFB45309,
   ),

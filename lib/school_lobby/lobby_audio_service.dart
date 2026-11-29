@@ -329,6 +329,14 @@ class LobbyAudioService extends ChangeNotifier {
     );
   }
 
+  /// Triumphant RPG Level-Up fanfare arpeggio when a student levels up!
+  void playLevelUpFanfare() {
+    _triggerSfx(
+      const [523.25, 659.25, 783.99, 987.77, 1046.50, 1318.51],
+      noteDurationMs: 85,
+    );
+  }
+
   static const String _kSynthesizerHtml = '''
 <!DOCTYPE html>
 <html>

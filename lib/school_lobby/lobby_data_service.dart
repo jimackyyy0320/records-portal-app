@@ -506,6 +506,12 @@ class StudentLobbyProgress {
   final String? assignedDeskSpotId;
   final String? activeTreatId;
   final int treatExpiresAtMs;
+  final int treatDurationMs;
+  final String dailyXpDateKey;
+  final int dailySportsXpEarned;
+  final int dailyQuizXpEarned;
+  final int dailyDungeonXpEarned;
+  final int lastSportsXpAtMs;
 
   const StudentLobbyProgress({
     this.xp = 0,
@@ -524,6 +530,12 @@ class StudentLobbyProgress {
     this.assignedDeskSpotId,
     this.activeTreatId,
     this.treatExpiresAtMs = 0,
+    this.treatDurationMs = 60 * 1000,
+    this.dailyXpDateKey = '',
+    this.dailySportsXpEarned = 0,
+    this.dailyQuizXpEarned = 0,
+    this.dailyDungeonXpEarned = 0,
+    this.lastSportsXpAtMs = 0,
   });
 
   bool get hasActiveTreat =>
@@ -531,12 +543,44 @@ class StudentLobbyProgress {
       activeTreatId!.isNotEmpty &&
       DateTime.now().millisecondsSinceEpoch < treatExpiresAtMs;
 
+  /// Remaining food/drink fraction (`1.0` fresh -> `0.0` consumed & gone!).
+  double get treatRemainingFraction {
+    if (!hasActiveTreat) return 0.0;
+    final rem = treatExpiresAtMs - DateTime.now().millisecondsSinceEpoch;
+    final dur = math.max(1000, treatDurationMs);
+    return (rem / dur).clamp(0.0, 1.0);
+  }
+
   /// Spendable XP wallet in the Campus Cosmetics Shop (`xp - spentXp`).
   /// Spending XP in the shop never reduces lifetime `level` or `rankTitle`!
   int get availableXp => math.max(0, xp - spentXp);
 
-  int get level => (xp ~/ 100) + 1;
-  int get currentLevelXp => xp % 100;
+  /// Steep progressive RPG XP curve so leveling up feels genuinely earned:
+  /// Lv 1 -> 2: 250 XP | Lv 2 -> 3: 450 XP | Lv 3 -> 4: 750 XP | Lv 4 -> 5: 1,150 XP | Lv 5 -> 6: 1,650 XP
+  static int xpNeededForLevel(int level) {
+    final n = math.max(1, level) - 1;
+    return 250 + n * 150 + n * n * 50;
+  }
+
+  ({int level, int intoLevel, int needed}) get _levelBreakdown {
+    var rem = math.max(0, xp);
+    var lv = 1;
+    while (lv < 99) {
+      final req = xpNeededForLevel(lv);
+      if (rem < req) {
+        return (level: lv, intoLevel: rem, needed: req);
+      }
+      rem -= req;
+      lv++;
+    }
+    return (level: 99, intoLevel: rem, needed: xpNeededForLevel(99));
+  }
+
+  int get level => _levelBreakdown.level;
+  int get currentLevelXp => _levelBreakdown.intoLevel;
+  int get xpNeededForNextLevel => _levelBreakdown.needed;
+  double get levelProgressFraction =>
+      (currentLevelXp / math.max(1, xpNeededForNextLevel)).clamp(0.0, 1.0);
 
   String get rankTitle {
     final lv = level;
@@ -588,6 +632,12 @@ class StudentLobbyProgress {
     String? activeTreatId,
     bool clearActiveTreat = false,
     int? treatExpiresAtMs,
+    int? treatDurationMs,
+    String? dailyXpDateKey,
+    int? dailySportsXpEarned,
+    int? dailyQuizXpEarned,
+    int? dailyDungeonXpEarned,
+    int? lastSportsXpAtMs,
   }) {
     return StudentLobbyProgress(
       xp: xp ?? this.xp,
@@ -610,6 +660,13 @@ class StudentLobbyProgress {
           clearActiveTreat ? null : (activeTreatId ?? this.activeTreatId),
       treatExpiresAtMs:
           clearActiveTreat ? 0 : (treatExpiresAtMs ?? this.treatExpiresAtMs),
+      treatDurationMs:
+          clearActiveTreat ? 60 * 1000 : (treatDurationMs ?? this.treatDurationMs),
+      dailyXpDateKey: dailyXpDateKey ?? this.dailyXpDateKey,
+      dailySportsXpEarned: dailySportsXpEarned ?? this.dailySportsXpEarned,
+      dailyQuizXpEarned: dailyQuizXpEarned ?? this.dailyQuizXpEarned,
+      dailyDungeonXpEarned: dailyDungeonXpEarned ?? this.dailyDungeonXpEarned,
+      lastSportsXpAtMs: lastSportsXpAtMs ?? this.lastSportsXpAtMs,
     );
   }
 
@@ -679,6 +736,13 @@ class StudentLobbyProgress {
           ? json['activeTreatId'].toString().trim()
           : null,
       treatExpiresAtMs: (json['treatExpiresAtMs'] as num?)?.toInt() ?? 0,
+      treatDurationMs: (json['treatDurationMs'] as num?)?.toInt() ?? 60 * 1000,
+      dailyXpDateKey: json['dailyXpDateKey']?.toString() ?? '',
+      dailySportsXpEarned: (json['dailySportsXpEarned'] as num?)?.toInt() ?? 0,
+      dailyQuizXpEarned: (json['dailyQuizXpEarned'] as num?)?.toInt() ?? 0,
+      dailyDungeonXpEarned:
+          (json['dailyDungeonXpEarned'] as num?)?.toInt() ?? 0,
+      lastSportsXpAtMs: (json['lastSportsXpAtMs'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -699,6 +763,13 @@ class StudentLobbyProgress {
         if (assignedDeskSpotId != null) 'assignedDeskSpotId': assignedDeskSpotId,
         if (activeTreatId != null) 'activeTreatId': activeTreatId,
         if (treatExpiresAtMs > 0) 'treatExpiresAtMs': treatExpiresAtMs,
+        if (treatDurationMs != 60 * 1000) 'treatDurationMs': treatDurationMs,
+        if (dailyXpDateKey.isNotEmpty) 'dailyXpDateKey': dailyXpDateKey,
+        if (dailySportsXpEarned > 0) 'dailySportsXpEarned': dailySportsXpEarned,
+        if (dailyQuizXpEarned > 0) 'dailyQuizXpEarned': dailyQuizXpEarned,
+        if (dailyDungeonXpEarned > 0)
+          'dailyDungeonXpEarned': dailyDungeonXpEarned,
+        if (lastSportsXpAtMs > 0) 'lastSportsXpAtMs': lastSportsXpAtMs,
       };
 }
 
@@ -720,8 +791,50 @@ class LobbyDataService extends ChangeNotifier {
       'mis_classroom_desks_registry_v1';
   static const String _kCloudManifestId = '999999001';
 
-  /// 24-hour refresh interval per student for each Small Mystery Chest (86,400,000 ms).
+  /// 24-hour refresh interval per student for each Small Mystery Chest / AI Teacher (86,400,000 ms).
   static const int kSmallChestCooldownMs = 24 * 60 * 60 * 1000;
+
+  /// Strict Anti-Farm Daily XP Caps & Cooldowns so students cannot spam for unlimited EXP!
+  static const int kDailySportsXpCap = 30;
+  static const int kDailyQuizXpCap = 45;
+  static const int kDailyDungeonXpCap = 60;
+  static const int kSportsXpCooldownMs = 3 * 60 * 1000; // 3 minutes between XP-earning matches
+  static const int kDefaultTreatDurationMs = 60 * 1000; // 60 seconds visible consumption decay
+
+  int _lastAwardedQuizXp = 0;
+  String _lastQuizXpReason = '';
+  int get lastAwardedQuizXp => _lastAwardedQuizXp;
+  String get lastQuizXpReason => _lastQuizXpReason;
+
+  static String _dateKeyForMs(int ms) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '${dt.year}-$m-$d';
+  }
+
+  /// Resets daily XP counters automatically whenever the calendar day rolls over.
+  StudentLobbyProgress _progressWithFreshDailyBucket(int nowMs) {
+    final todayKey = _dateKeyForMs(nowMs);
+    if (_progress.dailyXpDateKey == todayKey) return _progress;
+    return _progress.copyWith(
+      dailyXpDateKey: todayKey,
+      dailySportsXpEarned: 0,
+      dailyQuizXpEarned: 0,
+      dailyDungeonXpEarned: 0,
+    );
+  }
+
+  /// Clears an expired food/drink treat from progress so it disappears permanently once finished!
+  Future<bool> clearExpiredTreatIfNeeded() async {
+    final active = _progress.activeTreatId;
+    if (active == null || active.isEmpty) return false;
+    if (_progress.hasActiveTreat) return false;
+    _progress = _progress.copyWith(clearActiveTreat: true);
+    await _saveProgress();
+    notifyListeners();
+    return true;
+  }
 
   String _activeUserId = 'guest';
   bool _initialized = false;
@@ -968,16 +1081,32 @@ class LobbyDataService extends ChangeNotifier {
     } else {
       _quizQuestions = _defaultQuizQuestions();
     }
-    // Ensure all authentic `.docx` exam questions from `exams/` are present
+    // Ensure all authentic `.docx` exam questions from `exams/` are present AND refreshed
+    // with the latest verified choices, correctIndex, and balanced XP rewards!
+    final freshById = <String, MiniQuizQuestion>{
+      for (final q in _defaultQuizQuestions()) q.id: q,
+    };
+    var updatedExamQuestions = false;
+    for (var i = 0; i < _quizQuestions.length; i++) {
+      final fresh = freshById[_quizQuestions[i].id];
+      if (fresh != null) {
+        if (_quizQuestions[i].question != fresh.question ||
+            _quizQuestions[i].correctIndex != fresh.correctIndex ||
+            _quizQuestions[i].xpReward != fresh.xpReward ||
+            _quizQuestions[i].options.join('|') != fresh.options.join('|')) {
+          _quizQuestions[i] = fresh;
+          updatedExamQuestions = true;
+        }
+      }
+    }
     final existingIds = _quizQuestions.map((q) => q.id).toSet();
-    var addedExamQuestions = false;
     for (final examQ in _defaultQuizQuestions()) {
       if (!existingIds.contains(examQ.id)) {
         _quizQuestions.add(examQ);
-        addedExamQuestions = true;
+        updatedExamQuestions = true;
       }
     }
-    if (rawQuestions == null || addedExamQuestions) {
+    if (rawQuestions == null || updatedExamQuestions) {
       await _saveQuizQuestions(prefs);
     }
 
@@ -1731,21 +1860,45 @@ class LobbyDataService extends ChangeNotifier {
     int? nowMs,
   }) async {
     final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final wasAlreadyOnCooldown = isSmallChestOnCooldown(smallChestId, now);
+    final freshProg = _progressWithFreshDailyBucket(now);
+
     final nextCooldowns =
-        Map<String, int>.from(_progress.smallChestCooldownUntilMs);
+        Map<String, int>.from(freshProg.smallChestCooldownUntilMs);
     nextCooldowns[smallChestId] = now + kSmallChestCooldownMs;
 
-    final nextAnswered = List<String>.from(_progress.answeredQuestionIds);
+    final nextAnswered = List<String>.from(freshProg.answeredQuestionIds);
     if (!nextAnswered.contains(question.id)) {
       nextAnswered.add(question.id);
     }
 
     final nextSolved = isCorrect
-        ? _progress.smallChestsSolvedCount + 1
-        : _progress.smallChestsSolvedCount;
+        ? freshProg.smallChestsSolvedCount + 1
+        : freshProg.smallChestsSolvedCount;
+
+    // Strict Anti-Farm & Grading Integrity:
+    // - Wrong answers ALWAYS award 0 XP (never give XP for wrong choices!)
+    // - Already-on-cooldown teachers award 0 XP
+    // - Capped at kDailyQuizXpCap (45 XP/day) to prevent unlimited XP farming!
+    var xpAwarded = 0;
+    if (!isCorrect) {
+      _lastQuizXpReason = 'Incorrect answer — 0 XP earned.';
+    } else if (wasAlreadyOnCooldown) {
+      _lastQuizXpReason = 'Teacher already answered within 24h — 0 XP earned.';
+    } else {
+      final headroom = math.max(0, kDailyQuizXpCap - freshProg.dailyQuizXpEarned);
+      xpAwarded = math.min(question.xpReward, headroom);
+      if (xpAwarded <= 0) {
+        _lastQuizXpReason =
+            'Daily Exam XP cap ($kDailyQuizXpCap/$kDailyQuizXpCap XP) reached today.';
+      } else {
+        _lastQuizXpReason = '+$xpAwarded XP awarded!';
+      }
+    }
+    _lastAwardedQuizXp = xpAwarded;
 
     EarnedStudentBadge? unlockedBadge;
-    var nextBadges = List<EarnedStudentBadge>.from(_progress.earnedBadges);
+    var nextBadges = List<EarnedStudentBadge>.from(freshProg.earnedBadges);
     final alreadyHasHunter =
         nextBadges.any((b) => b.id == 'badge_treasure_hunter');
     if (isCorrect && nextSolved >= 5 && !alreadyHasHunter) {
@@ -1761,13 +1914,14 @@ class LobbyDataService extends ChangeNotifier {
       nextBadges = [unlockedBadge, ...nextBadges];
     }
 
-    _progress = _progress.copyWith(
-      xp: isCorrect ? _progress.xp + question.xpReward : _progress.xp,
+    _progress = freshProg.copyWith(
+      xp: freshProg.xp + xpAwarded,
+      dailyQuizXpEarned: freshProg.dailyQuizXpEarned + xpAwarded,
       smallChestCooldownUntilMs: nextCooldowns,
       smallChestsSolvedCount: nextSolved,
       answeredQuestionIds: nextAnswered,
       earnedBadges: nextBadges,
-      equippedBadgeId: _progress.equippedBadgeId ?? unlockedBadge?.id,
+      equippedBadgeId: freshProg.equippedBadgeId ?? unlockedBadge?.id,
     );
     await _saveProgress();
     notifyListeners();
@@ -2042,21 +2196,23 @@ class LobbyDataService extends ChangeNotifier {
 
   /// Purchases a Park street-food treat (Hotdog / Palamig) or Cafeteria meal/drink
   /// using spendable XP (`availableXp`, never lowering Level; free for Faculty!)
-  /// and equips the visible held snack/drink prop on the student's avatar.
+  /// and equips the visible held snack/drink prop that depletes & disappears over `durationMs` (default 60s).
   Future<bool> purchaseCampusTreat({
     required String treatId,
     required int xpCost,
-    int durationMs = 15 * 60 * 1000,
+    int durationMs = kDefaultTreatDurationMs,
   }) async {
     final cleanId = treatId.trim();
     if (cleanId.isEmpty) return false;
     final cost = _isFaculty ? 0 : math.max(0, xpCost);
     if (_progress.availableXp < cost) return false;
-    final expiresAt = DateTime.now().millisecondsSinceEpoch + durationMs;
+    final safeDur = math.max(5000, durationMs);
+    final expiresAt = DateTime.now().millisecondsSinceEpoch + safeDur;
     _progress = _progress.copyWith(
       spentXp: _progress.spentXp + cost,
       activeTreatId: cleanId,
       treatExpiresAtMs: expiresAt,
+      treatDurationMs: safeDur,
     );
     await _saveProgress();
     notifyListeners();
@@ -2138,14 +2294,26 @@ class LobbyDataService extends ChangeNotifier {
   }
 
   /// Grants Portal XP earned from Story Mode Dungeon Bench Trials, Forge upgrades,
-  /// or Boss Counter-Breaks and syncs local + Google Sheets `Account Progress` saves cleanly.
-  Future<void> awardDungeonXp(int xpAmount) async {
+  /// or Boss Counter-Breaks (strictly capped at `kDailyDungeonXpCap = 60 XP/day` to prevent farming!).
+  Future<int> awardDungeonXp(int xpAmount, {int? nowMs}) async {
     if (xpAmount > 0) {
-      _progress = _progress.copyWith(xp: _progress.xp + xpAmount);
-      await _saveProgress();
-      notifyListeners();
+      final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+      final freshProg = _progressWithFreshDailyBucket(now);
+      final headroom =
+          math.max(0, kDailyDungeonXpCap - freshProg.dailyDungeonXpEarned);
+      final granted = math.min(xpAmount, headroom);
+      if (granted > 0) {
+        _progress = freshProg.copyWith(
+          xp: freshProg.xp + granted,
+          dailyDungeonXpEarned: freshProg.dailyDungeonXpEarned + granted,
+        );
+        await _saveProgress();
+        notifyListeners();
+      }
+      return granted;
     } else {
       unawaited(_pushCloudProgress());
+      return 0;
     }
   }
 
@@ -2386,11 +2554,47 @@ class LobbyDataService extends ChangeNotifier {
   }
 
   /// Awards casual Sportsmanship XP for completing a P2P Sports Complex match!
-  Future<void> awardSportsMatchXp({required int xp}) async {
-    if (xp <= 0) return;
-    _progress = _progress.copyWith(xp: _progress.xp + xp);
+  /// Protected against unlimited EXP farming via `kDailySportsXpCap` (`30 XP/day`)
+  /// and `kSportsXpCooldownMs` (`3 min` cooldown between XP-earning matches).
+  Future<({int xpGranted, String? capReason})> awardSportsMatchXp({
+    required int xp,
+    int? nowMs,
+  }) async {
+    if (xp <= 0) return (xpGranted: 0, capReason: null);
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final freshProg = _progressWithFreshDailyBucket(now);
+
+    if (freshProg.lastSportsXpAtMs > 0 &&
+        now - freshProg.lastSportsXpAtMs < kSportsXpCooldownMs) {
+      final remSec =
+          ((kSportsXpCooldownMs - (now - freshProg.lastSportsXpAtMs)) / 1000)
+              .ceil();
+      return (
+        xpGranted: 0,
+        capReason:
+            'Sports XP cooldown active (${remSec}s) — match played for fun!',
+      );
+    }
+
+    final headroom =
+        math.max(0, kDailySportsXpCap - freshProg.dailySportsXpEarned);
+    final granted = math.min(xp, headroom);
+    if (granted <= 0) {
+      return (
+        xpGranted: 0,
+        capReason:
+            'Daily Sports XP limit ($kDailySportsXpCap/$kDailySportsXpCap XP) reached today — keep playing for fun!',
+      );
+    }
+
+    _progress = freshProg.copyWith(
+      xp: freshProg.xp + granted,
+      dailySportsXpEarned: freshProg.dailySportsXpEarned + granted,
+      lastSportsXpAtMs: now,
+    );
     await _saveProgress();
     notifyListeners();
+    return (xpGranted: granted, capReason: null);
   }
 
   /// Phase 4: All Subject Chests start completely empty (`reviewers: const []`)

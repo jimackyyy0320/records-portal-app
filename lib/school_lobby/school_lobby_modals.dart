@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -3114,10 +3115,13 @@ class _SmallMysteryChestQuizSheet extends StatefulWidget {
 class _SmallMysteryChestQuizSheetState
     extends State<_SmallMysteryChestQuizSheet> {
   late MiniQuizQuestion _question;
-  int? _selectedOption;
+  late List<int> _shuffledOrder; // displayIdx -> canonical option index
+  int? _selectedDisplayOption;
   bool _answeredWrong = false;
   bool _answeredCorrect = false;
-  int _activeTabIndex = 0; // 0 = 💬 Talk & Study Chat, 1 = 📝 Daily Exam (+25 XP)
+  int _awardedXp = 0;
+  String _xpFeedbackNote = '';
+  int _activeTabIndex = 0; // 0 = 💬 Talk & Study Chat, 1 = 📝 Daily Exam
   final TextEditingController _chatCtrl = TextEditingController();
   final ScrollController _chatScrollCtrl = ScrollController();
 
@@ -3126,6 +3130,18 @@ class _SmallMysteryChestQuizSheetState
     super.initState();
     _question = LobbyDataService.instance
         .pickRandomQuestionForSmallChest(widget.smallChestId);
+    // Deterministically shuffle choices so students can't memorize fixed letter positions!
+    final count = _question.options.length;
+    _shuffledOrder = List<int>.generate(count, (i) => i);
+    final seed = _question.id.codeUnits.fold<int>(17, (a, b) => a * 31 + b) ^
+        widget.playerName.codeUnits.fold<int>(7, (a, b) => a * 13 + b);
+    final rng = math.Random(seed);
+    for (var i = count - 1; i > 0; i--) {
+      final j = rng.nextInt(i + 1);
+      final tmp = _shuffledOrder[i];
+      _shuffledOrder[i] = _shuffledOrder[j];
+      _shuffledOrder[j] = tmp;
+    }
     // Seed initial greeting in chat history
     LobbyAgencyAgentsService.instance.chatHistoryForAgent(
       widget.smallChestId,
@@ -3164,19 +3180,22 @@ class _SmallMysteryChestQuizSheetState
     });
   }
 
-  Future<void> _selectOption(int index) async {
+  Future<void> _selectOption(int displayIndex) async {
     // Strictly lock the student's answer on the first click!
-    if (_selectedOption != null) return;
+    if (_selectedDisplayOption != null) return;
+    final canonicalIndex = _shuffledOrder[displayIndex];
     setState(() {
-      _selectedOption = index;
+      _selectedDisplayOption = displayIndex;
     });
 
     final isCorrect =
         await LobbyDataService.instance.submitSmallChestQuizAnswer(
       smallChestId: widget.smallChestId,
       question: _question,
-      selectedIndex: index,
+      selectedIndex: canonicalIndex,
     );
+    final xpEarned = LobbyDataService.instance.lastAwardedQuizXp;
+    final reason = LobbyDataService.instance.lastQuizXpReason;
 
     if (!mounted) return;
     if (isCorrect) {
@@ -3185,12 +3204,17 @@ class _SmallMysteryChestQuizSheetState
       setState(() {
         _answeredCorrect = true;
         _answeredWrong = false;
+        _awardedXp = xpEarned;
+        _xpFeedbackNote = reason;
       });
     } else {
       HapticFeedback.vibrate();
       LobbyAudioService.instance.playQuizWrong();
       setState(() {
         _answeredWrong = true;
+        _answeredCorrect = false;
+        _awardedXp = 0;
+        _xpFeedbackNote = reason;
       });
     }
   }
@@ -3474,7 +3498,7 @@ class _SmallMysteryChestQuizSheetState
     required AiSubjectMentorNpc? mentor,
     required Color accentCol,
   }) {
-    if (remainingSec > 0 && _selectedOption == null) {
+    if (remainingSec > 0 && _selectedDisplayOption == null) {
       final formattedWait =
           service.smallChestFormattedCooldown(widget.smallChestId);
       return Container(
@@ -3525,7 +3549,8 @@ class _SmallMysteryChestQuizSheetState
     }
 
     const letters = ['A', 'B', 'C', 'D'];
-    final isLocked = _selectedOption != null;
+    final isLocked = _selectedDisplayOption != null;
+    final correctDisplayIdx = _shuffledOrder.indexOf(_question.correctIndex);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -3542,8 +3567,8 @@ class _SmallMysteryChestQuizSheetState
         const SizedBox(height: 4),
         Text(
           isLocked
-              ? '🔒 Answer locked! Options cannot be changed after clicking.'
-              : '⚠️ First click locks your answer for 24 hours — choose carefully!',
+              ? '🔒 Answer locked! Only the correct choice earns XP.'
+              : '⚠️ First click locks your answer for 24h — wrong choices earn 0 XP!',
           style: GoogleFonts.inter(
             color: isLocked ? Colors.white54 : const Color(0xFFFDE047),
             fontSize: 11,
@@ -3551,9 +3576,10 @@ class _SmallMysteryChestQuizSheetState
           ),
         ),
         const SizedBox(height: 12),
-        ...List.generate(_question.options.length, (idx) {
-          final isSelected = _selectedOption == idx;
-          final isCorrectOption = idx == _question.correctIndex;
+        ...List.generate(_shuffledOrder.length, (displayIdx) {
+          final canonicalIdx = _shuffledOrder[displayIdx];
+          final isSelected = _selectedDisplayOption == displayIdx;
+          final isCorrectOption = canonicalIdx == _question.correctIndex;
 
           Color borderColor = Colors.white24;
           Color bgColor = const Color(0xFF1E293B);
@@ -3568,7 +3594,7 @@ class _SmallMysteryChestQuizSheetState
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: InkWell(
-              onTap: isLocked ? null : () => _selectOption(idx),
+              onTap: isLocked ? null : () => _selectOption(displayIdx),
               borderRadius: BorderRadius.circular(14),
               child: Container(
                 padding:
@@ -3589,7 +3615,7 @@ class _SmallMysteryChestQuizSheetState
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        letters[idx],
+                        letters[displayIdx],
                         style: GoogleFonts.outfit(
                           color: const Color(0xFFFACC15),
                           fontWeight: FontWeight.w800,
@@ -3599,7 +3625,7 @@ class _SmallMysteryChestQuizSheetState
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        _question.options[idx],
+                        _question.options[canonicalIdx],
                         style: GoogleFonts.inter(
                           color: Colors.white,
                           fontSize: 13,
@@ -3634,12 +3660,12 @@ class _SmallMysteryChestQuizSheetState
             ),
             child: Row(
               children: [
-                const Icon(Icons.lock_clock_rounded,
+                const Icon(Icons.cancel_rounded,
                     color: Color(0xFFFCA5A5), size: 22),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Answer locked! The correct answer was ${letters[_question.correctIndex]} (${_question.options[_question.correctIndex]}). This AI Teacher\'s exam refreshes in 24 hours.',
+                    'Incorrect — 0 XP earned! The correct answer was ${correctDisplayIdx >= 0 ? letters[correctDisplayIdx] : ''} (${_question.options[_question.correctIndex]}). This AI Teacher\'s exam refreshes in 24 hours.',
                     style: GoogleFonts.inter(
                       color: Colors.white,
                       fontSize: 12,
@@ -3675,7 +3701,9 @@ class _SmallMysteryChestQuizSheetState
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Correct! +${_question.xpReward} XP added to your profile & Shop Wallet! This AI Teacher\'s exam refreshes in 24 hours.',
+                    _awardedXp > 0
+                        ? 'Correct! +$_awardedXp XP added to your profile & Shop Wallet! This AI Teacher\'s exam refreshes in 24 hours.'
+                        : 'Correct! $_xpFeedbackNote',
                     style: GoogleFonts.inter(
                       color: Colors.white,
                       fontSize: 12,
@@ -3689,7 +3717,7 @@ class _SmallMysteryChestQuizSheetState
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Claim'),
+                  child: Text(_awardedXp > 0 ? 'Claim' : 'Done'),
                 ),
               ],
             ),
@@ -3792,7 +3820,7 @@ class _SmallMysteryChestQuizSheetState
                 const SizedBox(width: 8),
                 _buildTabPill(
                   index: 1,
-                  label: remainingSec > 0 && _selectedOption == null
+                  label: remainingSec > 0 && _selectedDisplayOption == null
                       ? '⏳ Daily Exam (Cooldown)'
                       : '📝 Daily Exam (+${_question.xpReward} XP)',
                   accentCol: accentCol,
@@ -4983,7 +5011,7 @@ class _CharacterProgressSheet extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${progress.currentLevelXp} / 100 XP',
+                          '${progress.currentLevelXp} / ${progress.xpNeededForNextLevel} XP',
                           style: GoogleFonts.outfit(
                             color: const Color(0xFF38BDF8),
                             fontSize: 12.5,
@@ -4996,7 +5024,7 @@ class _CharacterProgressSheet extends StatelessWidget {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(99),
                       child: LinearProgressIndicator(
-                        value: (progress.currentLevelXp / 100.0).clamp(0.0, 1.0),
+                        value: progress.levelProgressFraction,
                         minHeight: 10,
                         backgroundColor: Colors.white12,
                         valueColor: const AlwaysStoppedAnimation<Color>(

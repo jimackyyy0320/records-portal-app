@@ -89,10 +89,14 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   bool _forcedLandscape = false;
   bool _showOfflineBots = false;
 
-  // Animation & Wave state
+  // Animation, Wave & Level-Up Celebration Act state
   int _animTick = 0;
   int _frameCounter = 0;
   double _waveBubbleProgress = 0.0;
+  int _lastKnownLevel = 1;
+  bool _levelTrackerArmed = false;
+  double _levelUpAnimProgress = 0.0; // 0.0 (idle) -> 1.0 over 2.6s
+  int _levelUpDisplayLevel = 1;
 
   // Proximity state
   InteractiveZone? _highlightedZone;
@@ -168,7 +172,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       _loading = false;
     });
 
-    // Wire casual P2P Sports Complex match XP rewards!
+    // Wire casual P2P Sports Complex match XP rewards (strictly protected against XP farming!)
     LobbySportsMatchService.instance.configureLocalIdentity(
       userId: widget.session.id,
       nickname: savedNickname,
@@ -176,24 +180,31 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     );
     LobbySportsMatchService.instance.onLocalMatchFinished =
         (finishedMatch, localWon) {
-      final xpGain = localWon ? 20 : 10;
-      unawaited(LobbyDataService.instance.awardSportsMatchXp(xp: xpGain));
-      if (mounted) {
+      final baseXp = localWon ? 8 : 3;
+      unawaited(() async {
+        final res = await LobbyDataService.instance.awardSportsMatchXp(xp: baseXp);
+        if (!mounted) return;
+        final msg = res.xpGranted > 0
+            ? (localWon
+                ? '🏆 Victory in ${finishedMatch.mode.label}! +${res.xpGranted} Sports XP!'
+                : '🤝 Good game in ${finishedMatch.mode.label}! +${res.xpGranted} Sportsmanship XP!')
+            : (res.capReason ?? '🤝 Great match in ${finishedMatch.mode.label}!');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              localWon
-                  ? '🏆 Victory in ${finishedMatch.mode.label}! +$xpGain Sports XP!'
-                  : '🤝 Good game in ${finishedMatch.mode.label}! +$xpGain Sportsmanship XP!',
-            ),
+            content: Text(msg),
             backgroundColor:
                 localWon ? const Color(0xFF065F46) : const Color(0xFF1E3A8A),
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 3),
           ),
         );
-      }
+      }());
     };
+
+    // Arm Level-Up Celebration listener (triggers PixelFX Level-Up Character Act on any level gain!)
+    _lastKnownLevel = LobbyDataService.instance.progress.level;
+    _levelTrackerArmed = true;
+    LobbyDataService.instance.addListener(_onLobbyProgressChanged);
 
     // Start live cross-device multiplayer presence & synchronization
     unawaited(
@@ -225,8 +236,35 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     }
   }
 
+  void _onLobbyProgressChanged() {
+    if (!_levelTrackerArmed || !mounted) return;
+    final prog = LobbyDataService.instance.progress;
+    if (prog.level > _lastKnownLevel) {
+      final newLv = prog.level;
+      _lastKnownLevel = newLv;
+      _levelUpDisplayLevel = newLv;
+      _levelUpAnimProgress = 0.001;
+      HapticFeedback.heavyImpact();
+      LobbyAudioService.instance.playLevelUpFanfare();
+      _worldRepaintTick.value++;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '🌟 LEVEL UP! You reached Level $newLv — ${prog.rankEmoji} ${prog.rankTitle}!',
+          ),
+          backgroundColor: const Color(0xFFB45309),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } else if (prog.level < _lastKnownLevel) {
+      _lastKnownLevel = prog.level;
+    }
+  }
+
   @override
   void dispose() {
+    LobbyDataService.instance.removeListener(_onLobbyProgressChanged);
     LobbySportsMatchService.instance.onLocalMatchFinished = null;
     LobbySportsMatchService.instance.leaveCurrentMatch();
     LobbyPresenceService.instance.stopPresence();
@@ -890,18 +928,33 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     final wasWalking = _playerIsWalking;
     _playerIsWalking = walking;
 
-    // 2. Smooth Camera Rig: auto-zoom tightly onto the active Sports Court while playing,
-    //    or smoothly follow the player across the campus when exploring!
+    // 2. Smooth Camera Rig (Unity `craft-game-floors` safe-area framing):
+    //    Reserves explicit top screen margin for the slim scoreboard HUD and bottom margin
+    //    for thumb controls so ZERO pixels of the active court are EVER blocked by the score UI!
     final prevCamera = _cameraCenter;
     final prevZoom = _cameraZoom;
     if (activeSportsMatch != null && !_lastViewportSize.isEmpty) {
-      final court = activeSportsMatch.courtBounds.inflate(66.0);
-      final fitX = _lastViewportSize.width / court.width;
-      final fitY = _lastViewportSize.height / court.height;
-      final targetCourtZoom = math.min(fitX, fitY).clamp(1.38, 2.30);
+      final court = activeSportsMatch.courtBounds.inflate(40.0);
+      const topHudReservePx = 54.0;
+      const bottomControlsReservePx = 30.0;
+      final availW = math.max(180.0, _lastViewportSize.width - 28.0);
+      final availH = math.max(
+        140.0,
+        _lastViewportSize.height - topHudReservePx - bottomControlsReservePx,
+      );
+      final fitX = availW / court.width;
+      final fitY = availH / court.height;
+      final targetCourtZoom = math.min(fitX, fitY).clamp(1.10, 2.25);
+      // Shift camera target slightly UP in world space so the court renders cleanly BELOW the top HUD bar!
+      final verticalShiftWorld =
+          (topHudReservePx - bottomControlsReservePx) / (2.0 * targetCourtZoom);
+      final targetCenter = Offset(
+        court.center.dx,
+        court.center.dy - verticalShiftWorld,
+      );
       _cameraZoom = ui.lerpDouble(_cameraZoom, targetCourtZoom, 0.14)!;
       _cameraCenter =
-          Offset.lerp(_cameraCenter, court.center, 0.16) ?? court.center;
+          Offset.lerp(_cameraCenter, targetCenter, 0.16) ?? targetCenter;
     } else {
       if (!_userAdjustedZoom && !_lastViewportSize.isEmpty) {
         final isLand = _lastViewportSize.width > _lastViewportSize.height;
@@ -937,6 +990,29 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         _waveBubbleProgress = 0.0;
       }
       animChanged = true;
+    }
+
+    // Advance 60 FPS Unity + PixelFX Character Level-Up Celebration Act (2.6s duration!)
+    if (_levelUpAnimProgress > 0.0) {
+      _levelUpAnimProgress = (_levelUpAnimProgress + dt / 2.6).clamp(0.0, 1.0);
+      if (_levelUpAnimProgress >= 1.0) {
+        _levelUpAnimProgress = 0.0;
+      }
+      animChanged = true;
+    }
+
+    // Auto-expire & clear held food/drink treats over time so they disappear cleanly for everyone!
+    var treatExpiredNow = false;
+    if (service.progress.activeTreatId != null &&
+        service.progress.activeTreatId!.isNotEmpty) {
+      if (!service.progress.hasActiveTreat) {
+        treatExpiredNow = true;
+        unawaited(service.clearExpiredTreatIfNeeded());
+        animChanged = true;
+      } else {
+        // Keep animating gradual sip/bite depletion cleanly
+        animChanged = true;
+      }
     }
 
     // Expire player Thought Bubble after timer
@@ -983,10 +1059,11 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       sportActivityId:
           _playerSportActivity.isPlaying ? _playerSportActivity.name : '',
       sportCourtSide: _playerSportSide,
-      activeTreatId: service.progress.activeTreatId,
+      activeTreatId:
+          service.progress.hasActiveTreat ? service.progress.activeTreatId : '',
       thoughtText: _playerThoughtText,
       thoughtUntilMs: _playerThoughtUntilMs,
-      forceImmediateBroadcast: sportEnded,
+      forceImmediateBroadcast: sportEnded || treatExpiredNow,
     );
 
     // 4. Update nearest InteractiveZone within radius in `_currentRoom`
@@ -2502,7 +2579,13 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                       playerSportActivity: _playerSportActivity,
                                       playerSportSide: _playerSportSide,
                                       playerTreatId:
-                                          service.progress.activeTreatId,
+                                          service.progress.hasActiveTreat
+                                              ? service.progress.activeTreatId
+                                              : null,
+                                      playerTreatRemainingFraction: service
+                                          .progress.treatRemainingFraction,
+                                      levelUpAnimProgress: _levelUpAnimProgress,
+                                      levelUpDisplayLevel: _levelUpDisplayLevel,
                                     ),
                                   ),
                                 ),
@@ -2670,11 +2753,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                                             tween:
                                                                 Tween<double>(
                                                               begin: 0,
-                                                              end: (progress
-                                                                          .currentLevelXp /
-                                                                      100.0)
-                                                                  .clamp(
-                                                                      0.0, 1.0),
+                                                              end: progress
+                                                                  .levelProgressFraction,
                                                             ),
                                                             duration:
                                                                 const Duration(
@@ -2948,12 +3028,12 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                             ),
                           ),
 
-                        // 3b. Top-Center Active Sports Match Live Scoreboard & Rematch/Leave Bar
+                        // 3b. Slim Top-Edge Active Sports Match Scoreboard Ribbon (zero court overlap!)
                         if (activeSportsMatch != null)
                           Positioned(
-                            top: 8,
-                            left: 0,
-                            right: 0,
+                            top: 2,
+                            left: 8,
+                            right: 8,
                             child: SafeArea(
                               bottom: false,
                               child: Center(
@@ -3515,91 +3595,78 @@ class _SportsMatchScoreboardHud extends StatelessWidget {
 
     return Container(
       key: const ValueKey('sports_match_scoreboard_hud'),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
-        color: const Color(0xEC0F172A),
-        borderRadius: BorderRadius.circular(18),
+        color: const Color(0xCC0F172A),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: const Color(0xFF38BDF8).withValues(alpha: 0.78),
-          width: 1.5,
+          color: const Color(0xFF38BDF8).withValues(alpha: 0.72),
+          width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.48),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: 0.36),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(match.mode.emoji, style: const TextStyle(fontSize: 16)),
-          const SizedBox(width: 6),
+          Text(match.mode.emoji, style: const TextStyle(fontSize: 13)),
+          const SizedBox(width: 5),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
             decoration: BoxDecoration(
               color: const Color(0xFF0284C7).withValues(alpha: 0.28),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFF38BDF8)),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: const Color(0xFF38BDF8), width: 1.0),
             ),
             child: Text(
               'BLUE ${match.scoreA}',
               style: GoogleFonts.outfit(
                 color: const Color(0xFFBAE6FD),
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: FontWeight.w900,
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  match.mode.formatBadge,
-                  style: GoogleFonts.outfit(
-                    color: Colors.white70,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                Text(
-                  statusText,
-                  style: GoogleFonts.outfit(
-                    color: const Color(0xFFFEF08A),
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            child: Text(
+              '${match.mode.formatBadge} • $statusText',
+              style: GoogleFonts.outfit(
+                color: const Color(0xFFFEF08A),
+                fontSize: 9.5,
+                fontWeight: FontWeight.w900,
+              ),
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
             decoration: BoxDecoration(
               color: const Color(0xFFD97706).withValues(alpha: 0.28),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFFACC15)),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: const Color(0xFFFACC15), width: 1.0),
             ),
             child: Text(
               '${match.scoreB} GOLD',
               style: GoogleFonts.outfit(
                 color: const Color(0xFFFEF08A),
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: FontWeight.w900,
               ),
             ),
           ),
           if (match.phase == SportsMatchPhase.lobby && isHost) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             InkWell(
               onTap: onOpenInviteLobby,
               borderRadius: BorderRadius.circular(99),
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: const Color(0xFF10B981),
                   borderRadius: BorderRadius.circular(99),
@@ -3608,20 +3675,20 @@ class _SportsMatchScoreboardHud extends StatelessWidget {
                   'Start / Invite',
                   style: GoogleFonts.outfit(
                     color: Colors.white,
-                    fontSize: 10.5,
+                    fontSize: 10,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
             ),
           ] else if (match.phase == SportsMatchPhase.finished && isHost) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             InkWell(
               onTap: onRematch,
               borderRadius: BorderRadius.circular(99),
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFACC15),
                   borderRadius: BorderRadius.circular(99),
@@ -3630,19 +3697,19 @@ class _SportsMatchScoreboardHud extends StatelessWidget {
                   'Rematch',
                   style: GoogleFonts.outfit(
                     color: Colors.black,
-                    fontSize: 10.5,
+                    fontSize: 10,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
             ),
           ],
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           InkWell(
             onTap: onLeaveMatch,
             borderRadius: BorderRadius.circular(99),
             child: Container(
-              padding: const EdgeInsets.all(5),
+              padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 color: const Color(0xFF991B1B).withValues(alpha: 0.78),
                 shape: BoxShape.circle,
@@ -3650,7 +3717,7 @@ class _SportsMatchScoreboardHud extends StatelessWidget {
               child: const Icon(
                 Icons.close_rounded,
                 color: Colors.white,
-                size: 14,
+                size: 13,
               ),
             ),
           ),
