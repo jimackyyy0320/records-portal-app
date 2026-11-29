@@ -468,92 +468,78 @@ List<LobbyWalkPathSegment> _walkPathsForV3Room(LobbyRoomId room) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 const List<LobbyFurniturePiece> _kV3MainLobbyPieces = <LobbyFurniturePiece>[
-  // North Windows & School Crest Accents
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 256, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 512, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 960, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1184, y: 18),
-  // Quest Giver Reception Desk (Center North — Aiko only!)
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 704, y: 176),
-  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 752, y: 172),
-  LobbyFurniturePiece(spriteKey: 'desk-plant', x: 716, y: 174),
-  LobbyFurniturePiece(spriteKey: 'ours-books', x: 804, y: 174),
+  // North Windows & School Crest Accents (cleanly spaced along north wall)
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 240, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 512, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 960, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1200, y: 24),
+  // Quest Giver Reception Desk (160x96 centered at x=768 -> 688..848, zero overlap!)
+  LobbyFurniturePiece(spriteKey: 'desks-single-maple-1-n4', x: 688, y: 152),
+  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 752, y: 162),
+  LobbyFurniturePiece(spriteKey: 'ours-books', x: 804, y: 166),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 636, y: 156),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 868, y: 156),
   // Left Bulletin Board Corner
-  LobbyFurniturePiece(spriteKey: 'wall-notice', x: 320, y: 34),
-  LobbyFurniturePiece(spriteKey: 'wall-cert', x: 404, y: 36),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 204, y: 112),
-  // Right Quiet Chronicles Bookshelf
-  LobbyFurniturePiece(spriteKey: 'wall-bookcase', x: 1088, y: 88),
-  LobbyFurniturePiece(spriteKey: 'wall-bookcase-pale', x: 1152, y: 88),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1296, y: 112),
-  // Waiting Benches on Quiet Lower Corners (plenty of open space!)
-  LobbyFurniturePiece(spriteKey: 'rug-small-blue', x: 288, y: 696, isFloorRug: true),
-  LobbyFurniturePiece(spriteKey: 'sofa-three', x: 320, y: 716),
-  LobbyFurniturePiece(spriteKey: 'plant-small', x: 248, y: 736),
-  LobbyFurniturePiece(spriteKey: 'rug-small-green', x: 1024, y: 696, isFloorRug: true),
-  LobbyFurniturePiece(spriteKey: 'sofa-three', x: 1056, y: 716),
-  LobbyFurniturePiece(spriteKey: 'plant-small', x: 1208, y: 736),
+  LobbyFurniturePiece(spriteKey: 'wall-notice', x: 344, y: 26),
+  LobbyFurniturePiece(spriteKey: 'wall-cert', x: 432, y: 26),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 204, y: 120),
+  // Right Quiet Chronicles Bookshelf (64x96 each, 8px clean spacing)
+  LobbyFurniturePiece(spriteKey: 'wall-bookcase', x: 1072, y: 96),
+  LobbyFurniturePiece(spriteKey: 'wall-bookcase-pale', x: 1144, y: 96),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1296, y: 120),
+  // Waiting Sofas centered cleanly on 128x96 Rugs (zero edge overhang!)
+  LobbyFurniturePiece(spriteKey: 'rug-blue', x: 288, y: 696, isFloorRug: true),
+  LobbyFurniturePiece(spriteKey: 'sofa-three', x: 320, y: 710),
+  LobbyFurniturePiece(spriteKey: 'plant-small', x: 240, y: 724),
+  LobbyFurniturePiece(spriteKey: 'ours-rug-lagoon', x: 1024, y: 696, isFloorRug: true),
+  LobbyFurniturePiece(spriteKey: 'sofa-three', x: 1056, y: 710),
+  LobbyFurniturePiece(spriteKey: 'plant-small', x: 1188, y: 724),
 ];
 
 const List<LobbyFurniturePiece> _kV3AcademicHallwayPieces =
     <LobbyFurniturePiece>[
-  // North Hallway Windows & Framed Honor Certificates
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 192, y: 186),
-  LobbyFurniturePiece(spriteKey: 'wall-cert', x: 368, y: 196),
-  LobbyFurniturePiece(spriteKey: 'wall-notice', x: 444, y: 194),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 832, y: 186),
-  LobbyFurniturePiece(spriteKey: 'wall-trophy', x: 1024, y: 194),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1152, y: 186),
-  // School Lockers / Cabinets & Potted Plants flanking the corridor
-  LobbyFurniturePiece(spriteKey: 'wall-cabinet', x: 256, y: 264),
-  LobbyFurniturePiece(spriteKey: 'wall-cabinet', x: 320, y: 264),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 488, y: 268),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 760, y: 268),
-  LobbyFurniturePiece(spriteKey: 'wall-cabinet', x: 928, y: 264),
-  LobbyFurniturePiece(spriteKey: 'wall-cabinet', x: 992, y: 264),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1264, y: 268),
+  // North Hallway Windows & Framed Honor Certificates (pinned to y=200 wall)
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 192, y: 200),
+  LobbyFurniturePiece(spriteKey: 'wall-cert', x: 356, y: 198),
+  LobbyFurniturePiece(spriteKey: 'wall-notice', x: 428, y: 198),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 832, y: 200),
+  LobbyFurniturePiece(spriteKey: 'wall-trophy', x: 1024, y: 198),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1168, y: 200),
+  // School Lockers / Cabinets & Potted Plants flanking the corridor (zero overlap!)
+  LobbyFurniturePiece(spriteKey: 'wall-cabinet', x: 240, y: 268),
+  LobbyFurniturePiece(spriteKey: 'wall-cabinet', x: 312, y: 268),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 488, y: 274),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 760, y: 274),
+  LobbyFurniturePiece(spriteKey: 'wall-cabinet', x: 920, y: 268),
+  LobbyFurniturePiece(spriteKey: 'wall-cabinet', x: 992, y: 268),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1264, y: 274),
   // South Corridor Benches (flanking the Bottom Door to Grade 12)
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 288, y: 696),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 960, y: 696),
-  LobbyFurniturePiece(spriteKey: 'plant-small', x: 224, y: 700),
-  LobbyFurniturePiece(spriteKey: 'plant-small', x: 1120, y: 700),
+  LobbyFurniturePiece(spriteKey: 'plant-small', x: 224, y: 702),
+  LobbyFurniturePiece(spriteKey: 'plant-small', x: 1104, y: 702),
 ];
 
 List<LobbyFurniturePiece> _buildClassroomFurniture(
   List<ClassroomDeskGeometry> desks,
 ) {
-  final list = <LobbyFurniturePiece>[
+  // Note: All 16 student desks & chairs are rendered directly by the crisp 96x48
+  // SpriteCast pixel desk & split-layer chair painter (zero 160x96 sprite overlap!).
+  return const <LobbyFurniturePiece>[
     // North Windows flanking the Chalkboard
-    const LobbyFurniturePiece(spriteKey: 'window-wide', x: 196, y: 18),
-    const LobbyFurniturePiece(spriteKey: 'window-wide', x: 344, y: 18),
-    const LobbyFurniturePiece(spriteKey: 'window-wide', x: 1084, y: 18),
-    const LobbyFurniturePiece(spriteKey: 'window-wide', x: 1236, y: 18),
-    // Front Teacher Podium & Plants
-    const LobbyFurniturePiece(spriteKey: 'desks-single-walnut-1-n4', x: 480, y: 122),
-    const LobbyFurniturePiece(spriteKey: 'laptop-open', x: 516, y: 120),
-    const LobbyFurniturePiece(spriteKey: 'plant-tall', x: 164, y: 112),
-    const LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1328, y: 112),
-    // East Reviewer Chest Alcove Bookshelf Backdrop
-    const LobbyFurniturePiece(spriteKey: 'wall-bookcase', x: 1232, y: 92),
-    const LobbyFurniturePiece(spriteKey: 'wall-bookcase-pale', x: 1296, y: 92),
+    LobbyFurniturePiece(spriteKey: 'window-wide', x: 196, y: 24),
+    LobbyFurniturePiece(spriteKey: 'window-wide', x: 344, y: 24),
+    LobbyFurniturePiece(spriteKey: 'window-wide', x: 1084, y: 24),
+    LobbyFurniturePiece(spriteKey: 'window-wide', x: 1236, y: 24),
+    // Front Teacher Podium (160x96, well clear of student row 1 at y=268)
+    LobbyFurniturePiece(spriteKey: 'desks-single-walnut-1-n4', x: 448, y: 104),
+    LobbyFurniturePiece(spriteKey: 'laptop-open', x: 512, y: 112),
+    LobbyFurniturePiece(spriteKey: 'plant-tall', x: 164, y: 112),
+    // East Reviewer Chest Alcove Bookshelf Backdrop (cleanly spaced, zero overlap!)
+    LobbyFurniturePiece(spriteKey: 'wall-bookcase', x: 1216, y: 96),
+    LobbyFurniturePiece(spriteKey: 'wall-bookcase-pale', x: 1288, y: 96),
+    LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1364, y: 112),
   ];
-  for (final d in desks) {
-    list.add(
-      LobbyFurniturePiece(
-        spriteKey: 'desks-single-oak-1-n4',
-        x: d.deskRect.left,
-        y: d.deskRect.top,
-      ),
-    );
-    list.add(
-      LobbyFurniturePiece(
-        spriteKey: 'chair-tan',
-        x: d.chairCenter.dx - 16,
-        y: d.chairCenter.dy - 14,
-      ),
-    );
-  }
-  return list;
 }
 
 final List<LobbyFurniturePiece> _kV3Grade11Furniture =
@@ -567,48 +553,48 @@ final List<LobbyFurniturePiece> _kV3Grade12Furniture =
 );
 
 const List<LobbyFurniturePiece> _kV3FacultyPieces = <LobbyFurniturePiece>[
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 256, y: 34),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 640, y: 34),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1024, y: 34),
-  LobbyFurniturePiece(spriteKey: 'wall-bookcase', x: 416, y: 112),
-  LobbyFurniturePiece(spriteKey: 'wall-bookcase-pale', x: 864, y: 112),
-  // 4 Spaced AI Subject Mentor Consultation Desks (>= 340px apart — zero clumping!)
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 400, y: 260),
-  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 448, y: 256),
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 768, y: 260),
-  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 816, y: 256),
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 400, y: 590),
-  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 448, y: 586),
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 768, y: 590),
-  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 816, y: 586),
-  // Head Faculty Advisory Desk (East Wing)
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 1120, y: 248),
-  LobbyFurniturePiece(spriteKey: 'monitors-dual', x: 1160, y: 238),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1288, y: 240),
-  // Faculty Consultation Lounge (Southeast)
-  LobbyFurniturePiece(spriteKey: 'rug-small-blue', x: 1072, y: 632, isFloorRug: true),
-  LobbyFurniturePiece(spriteKey: 'sofa-three', x: 1112, y: 648),
-  LobbyFurniturePiece(spriteKey: 'coffee-table', x: 1136, y: 716),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 256, y: 38),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 640, y: 38),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1024, y: 38),
+  LobbyFurniturePiece(spriteKey: 'wall-bookcase', x: 416, y: 116),
+  LobbyFurniturePiece(spriteKey: 'wall-bookcase-pale', x: 864, y: 116),
+  // 4 Spaced AI Subject Mentor Consultation Desks (160x96 each, >200px clear floor aisle!)
+  LobbyFurniturePiece(spriteKey: 'desks-single-walnut-1-n4', x: 384, y: 236),
+  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 448, y: 244),
+  LobbyFurniturePiece(spriteKey: 'desks-single-walnut-1-n4', x: 752, y: 236),
+  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 816, y: 244),
+  LobbyFurniturePiece(spriteKey: 'desks-single-walnut-1-n4', x: 384, y: 568),
+  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 448, y: 576),
+  LobbyFurniturePiece(spriteKey: 'desks-single-walnut-1-n4', x: 752, y: 568),
+  LobbyFurniturePiece(spriteKey: 'laptop-open', x: 816, y: 576),
+  // Head Faculty Advisory Desk (East Wing — 160x96)
+  LobbyFurniturePiece(spriteKey: 'desks-single-maple-1-n4', x: 1104, y: 232),
+  LobbyFurniturePiece(spriteKey: 'monitors-dual', x: 1168, y: 242),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1296, y: 240),
+  // Faculty Consultation Lounge (Southeast — 128x96 rug framing sofa + table cleanly)
+  LobbyFurniturePiece(spriteKey: 'rug-blue', x: 1088, y: 636, isFloorRug: true),
+  LobbyFurniturePiece(spriteKey: 'sofa-three', x: 1120, y: 644),
+  LobbyFurniturePiece(spriteKey: 'coffee-table', x: 1120, y: 726),
 ];
 
 const List<LobbyFurniturePiece> _kV3SportsComplexPieces = <LobbyFurniturePiece>[
   // High Clerestory Gym Windows
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 224, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 544, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 864, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1184, y: 18),
-  // Top Spectator & Rest Benches
-  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 224, y: 108),
-  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 448, y: 108),
-  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 880, y: 108),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 224, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 544, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 864, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1184, y: 24),
+  // Top Spectator & Rest Benches (64x48 each, clear of courts)
+  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 224, y: 106),
+  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 448, y: 106),
+  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 880, y: 106),
   // Bottom Sideline Rest Benches
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 224, y: 868),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 448, y: 868),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 880, y: 868),
   // Water Coolers & Potted Plants
-  LobbyFurniturePiece(spriteKey: 'water-cooler', x: 1248, y: 128),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 128, y: 108),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1344, y: 108),
+  LobbyFurniturePiece(spriteKey: 'water-cooler', x: 1248, y: 124),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 128, y: 106),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1344, y: 106),
   LobbyFurniturePiece(spriteKey: 'plant-tall', x: 128, y: 856),
 ];
 
@@ -624,55 +610,53 @@ const List<LobbyFurniturePiece> _kV3SouthPromenadePieces =
 
 const List<LobbyFurniturePiece> _kV3ParkPieces = <LobbyFurniturePiece>[
   // Shaded Park Benches around the Fountain & Paths
-  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 540, y: 274),
-  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 916, y: 274),
+  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 540, y: 268),
+  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 916, y: 268),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 540, y: 656),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 916, y: 656),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 280, y: 608),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 1172, y: 608),
-  // Flowers & Decorative Rocks
-  LobbyFurniturePiece(spriteKey: 'flowers', x: 472, y: 312),
-  LobbyFurniturePiece(spriteKey: 'flowers-pink', x: 1024, y: 312),
-  LobbyFurniturePiece(spriteKey: 'flowers', x: 472, y: 696),
-  LobbyFurniturePiece(spriteKey: 'flowers-pink', x: 1024, y: 696),
-  LobbyFurniturePiece(spriteKey: 'rocks-small', x: 608, y: 416),
-  LobbyFurniturePiece(spriteKey: 'rocks-small', x: 912, y: 536),
+  // Flowers & Decorative Rocks (clear of paths & benches)
+  LobbyFurniturePiece(spriteKey: 'flowers', x: 464, y: 306),
+  LobbyFurniturePiece(spriteKey: 'flowers-pink', x: 1036, y: 306),
+  LobbyFurniturePiece(spriteKey: 'flowers', x: 464, y: 696),
+  LobbyFurniturePiece(spriteKey: 'flowers-pink', x: 1036, y: 696),
+  LobbyFurniturePiece(spriteKey: 'rocks-small', x: 600, y: 398),
+  LobbyFurniturePiece(spriteKey: 'rocks-small', x: 912, y: 540),
 ];
 
 const List<LobbyFurniturePiece> _kV3CafeteriaPieces = <LobbyFurniturePiece>[
   // North Cafeteria Windows
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 224, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 464, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 976, y: 18),
-  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1216, y: 18),
-  // 1. Food Service Counter (Top-Left)
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 240, y: 196),
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 368, y: 196),
-  LobbyFurniturePiece(spriteKey: 'vending-drinks', x: 168, y: 148),
-  LobbyFurniturePiece(spriteKey: 'vending-snacks', x: 504, y: 148),
-  // 2. Wardrobe Boutique Counter (Top-Right)
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 1056, y: 196),
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 1184, y: 196),
-  LobbyFurniturePiece(spriteKey: 'wall-art', x: 1120, y: 40),
-  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1320, y: 144),
-  // 3. Desk Workshop Counter (Mid-Right)
-  LobbyFurniturePiece(spriteKey: 'desks-front-maple-2', x: 1088, y: 516),
-  LobbyFurniturePiece(spriteKey: 'lamp-blue', x: 1124, y: 512),
-  LobbyFurniturePiece(spriteKey: 'ours-books', x: 1168, y: 514),
-  // Campus Radio Corner (Mid-Left)
-  LobbyFurniturePiece(spriteKey: 'side-table', x: 212, y: 572),
-  LobbyFurniturePiece(spriteKey: 'ours-radio', x: 220, y: 564),
-  LobbyFurniturePiece(spriteKey: 'ours-speaker', x: 180, y: 566),
-  // Student Dining Tables & Chairs (Center Dining Floor)
-  LobbyFurniturePiece(spriteKey: 'meeting-table-small', x: 416, y: 456),
-  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 432, y: 520),
-  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 484, y: 520),
-  LobbyFurniturePiece(spriteKey: 'meeting-table-small', x: 416, y: 672),
-  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 432, y: 736),
-  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 484, y: 736),
-  LobbyFurniturePiece(spriteKey: 'meeting-table-small', x: 848, y: 672),
-  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 864, y: 736),
-  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 916, y: 736),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 224, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 464, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 976, y: 24),
+  LobbyFurniturePiece(spriteKey: 'window-wide', x: 1216, y: 24),
+  // 1. Food Service Counter (160x96 cleanly flanked by 64x80 vending machines — zero overlap!)
+  LobbyFurniturePiece(spriteKey: 'vending-drinks', x: 184, y: 156),
+  LobbyFurniturePiece(spriteKey: 'desks-single-maple-1-n4', x: 280, y: 164),
+  LobbyFurniturePiece(spriteKey: 'vending-snacks', x: 472, y: 156),
+  // 2. Wardrobe Boutique Counter (160x96 — zero overlap!)
+  LobbyFurniturePiece(spriteKey: 'desks-single-white-1-n4', x: 1088, y: 164),
+  LobbyFurniturePiece(spriteKey: 'wall-art', x: 1152, y: 36),
+  LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1304, y: 168),
+  // 3. Desk Workshop Counter (160x96 — zero overlap!)
+  LobbyFurniturePiece(spriteKey: 'lamp-blue', x: 1036, y: 500),
+  LobbyFurniturePiece(spriteKey: 'desks-single-oak-1-n4', x: 1088, y: 496),
+  LobbyFurniturePiece(spriteKey: 'ours-books', x: 1152, y: 508),
+  // Campus Radio Corner (Mid-Left — cleanly separated)
+  LobbyFurniturePiece(spriteKey: 'ours-speaker', x: 172, y: 568),
+  LobbyFurniturePiece(spriteKey: 'side-table', x: 216, y: 564),
+  LobbyFurniturePiece(spriteKey: 'ours-radio', x: 224, y: 556),
+  // Student Dining Tables (160x96 each) & Chairs (spaced cleanly with wide aisles!)
+  LobbyFurniturePiece(spriteKey: 'meeting-table-small', x: 384, y: 424),
+  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 416, y: 506),
+  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 484, y: 506),
+  LobbyFurniturePiece(spriteKey: 'meeting-table-small', x: 384, y: 656),
+  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 416, y: 738),
+  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 484, y: 738),
+  LobbyFurniturePiece(spriteKey: 'meeting-table-small', x: 832, y: 656),
+  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 864, y: 738),
+  LobbyFurniturePiece(spriteKey: 'chair-tan', x: 932, y: 738),
 ];
 
 List<LobbyFurniturePiece> _furnitureForV3Room(LobbyRoomId room) {
@@ -704,28 +688,28 @@ List<LobbyFurniturePiece> _furnitureForV3Room(LobbyRoomId room) {
 
 List<LobbyRestSpot> _buildV3RestSpots() {
   final list = <LobbyRestSpot>[
-    // Main Lobby quiet waiting sofas
+    // Main Lobby quiet waiting sofas (aligned cleanly to 64x64 sofa-three centers!)
     const LobbyRestSpot(
       id: 'rest_lobby_sofa_1',
       label: 'West Lobby Sofa',
       room: LobbyRoomId.mainLobby,
-      x: 368,
-      y: 736,
+      x: 352,
+      y: 742,
       facing: AvatarFacing.down,
       canSleepFlat: true,
-      standX: 368,
-      standY: 778,
+      standX: 352,
+      standY: 786,
     ),
     const LobbyRestSpot(
       id: 'rest_lobby_sofa_2',
       label: 'East Lobby Sofa',
       room: LobbyRoomId.mainLobby,
-      x: 1104,
-      y: 736,
+      x: 1088,
+      y: 742,
       facing: AvatarFacing.down,
       canSleepFlat: true,
-      standX: 1104,
-      standY: 778,
+      standX: 1088,
+      standY: 786,
     ),
     // Academic Hallway corridor benches
     const LobbyRestSpot(
@@ -919,17 +903,17 @@ List<LobbyRestSpot> _buildV3RestSpots() {
       standX: 1212,
       standY: 582,
     ),
-    // Cafeteria Dining Seats
+    // Cafeteria Dining Seats (aligned cleanly to 160x96 dining table chairs!)
     const LobbyRestSpot(
       id: 'rest_canteen_table_1',
       label: 'Cafeteria Table 1A',
       room: LobbyRoomId.canteen,
-      x: 448,
+      x: 432,
       y: 534,
       facing: AvatarFacing.up,
       canSleepFlat: false,
-      standX: 448,
-      standY: 572,
+      standX: 432,
+      standY: 576,
     ),
     const LobbyRestSpot(
       id: 'rest_canteen_table_2',
@@ -940,29 +924,29 @@ List<LobbyRestSpot> _buildV3RestSpots() {
       facing: AvatarFacing.up,
       canSleepFlat: false,
       standX: 500,
-      standY: 572,
+      standY: 576,
     ),
     const LobbyRestSpot(
       id: 'rest_canteen_table_3',
       label: 'Cafeteria Table 2A',
       room: LobbyRoomId.canteen,
-      x: 448,
-      y: 750,
+      x: 432,
+      y: 766,
       facing: AvatarFacing.up,
       canSleepFlat: false,
-      standX: 448,
-      standY: 790,
+      standX: 432,
+      standY: 808,
     ),
     const LobbyRestSpot(
       id: 'rest_canteen_table_4',
       label: 'Cafeteria Table 3A',
       room: LobbyRoomId.canteen,
       x: 880,
-      y: 750,
+      y: 766,
       facing: AvatarFacing.up,
       canSleepFlat: false,
       standX: 880,
-      standY: 790,
+      standY: 808,
     ),
   ];
 
@@ -1493,51 +1477,52 @@ List<Rect> _buildV3RoomSolids(LobbyRoomId room) {
 
   switch (room) {
     case LobbyRoomId.mainLobby:
-      solids.add(const Rect.fromLTWH(700, 174, 136, 46)); // Quest Giver Desk
-      solids.add(const Rect.fromLTWH(1084, 88, 136, 48)); // Bookshelf
-      solids.add(const Rect.fromLTWH(316, 712, 108, 40)); // West Sofa
-      solids.add(const Rect.fromLTWH(1052, 712, 108, 40)); // East Sofa
+      solids.add(const Rect.fromLTWH(688, 174, 160, 56)); // Quest Giver Desk
+      solids.add(const Rect.fromLTWH(1070, 96, 138, 60)); // Bookshelf
+      solids.add(const Rect.fromLTWH(318, 712, 68, 46)); // West Sofa
+      solids.add(const Rect.fromLTWH(1054, 712, 68, 46)); // East Sofa
       break;
     case LobbyRoomId.academicHallway:
-      solids.add(const Rect.fromLTWH(252, 260, 136, 42)); // West lockers
-      solids.add(const Rect.fromLTWH(924, 260, 136, 42)); // East lockers
-      solids.add(const Rect.fromLTWH(284, 694, 88, 34));
-      solids.add(const Rect.fromLTWH(956, 694, 88, 34));
+      solids.add(const Rect.fromLTWH(238, 268, 138, 52)); // West lockers
+      solids.add(const Rect.fromLTWH(918, 268, 138, 52)); // East lockers
+      solids.add(const Rect.fromLTWH(286, 696, 68, 36));
+      solids.add(const Rect.fromLTWH(958, 696, 68, 36));
       break;
     case LobbyRoomId.classroom:
-      solids.add(const Rect.fromLTWH(476, 120, 104, 44)); // Podium desk
+      solids.add(const Rect.fromLTWH(448, 126, 160, 52)); // Podium desk
       for (final d in kGrade11DeskGeometries) {
         solids.add(Rect.fromLTWH(d.deskRect.left + 4, d.deskRect.top + 6, 88, 38));
       }
       break;
     case LobbyRoomId.grade12Classroom:
-      solids.add(const Rect.fromLTWH(476, 120, 104, 44)); // Podium desk
+      solids.add(const Rect.fromLTWH(448, 126, 160, 52)); // Podium desk
       for (final d in kGrade12DeskGeometries) {
         solids.add(Rect.fromLTWH(d.deskRect.left + 4, d.deskRect.top + 6, 88, 38));
       }
       break;
     case LobbyRoomId.facultyRoom:
-      solids.add(const Rect.fromLTWH(396, 258, 136, 48));
-      solids.add(const Rect.fromLTWH(764, 258, 136, 48));
-      solids.add(const Rect.fromLTWH(396, 588, 136, 48));
-      solids.add(const Rect.fromLTWH(764, 588, 136, 48));
-      solids.add(const Rect.fromLTWH(1116, 246, 136, 48));
-      solids.add(const Rect.fromLTWH(1108, 646, 108, 42));
+      solids.add(const Rect.fromLTWH(384, 256, 160, 52));
+      solids.add(const Rect.fromLTWH(752, 256, 160, 52));
+      solids.add(const Rect.fromLTWH(384, 588, 160, 52));
+      solids.add(const Rect.fromLTWH(752, 588, 160, 52));
+      solids.add(const Rect.fromLTWH(1104, 252, 160, 52));
+      solids.add(const Rect.fromLTWH(1118, 646, 68, 46)); // Lounge sofa
+      solids.add(const Rect.fromLTWH(1118, 728, 68, 36)); // Coffee table
       break;
     case LobbyRoomId.sportsComplex:
       // Ping-pong table solid center (players stand cleanly on left/right sides!)
       solids.add(const Rect.fromLTWH(896, 466, 108, 60));
-      // Top & bottom spectator bench bodies
-      solids.add(const Rect.fromLTWH(222, 106, 84, 28));
-      solids.add(const Rect.fromLTWH(446, 106, 84, 28));
-      solids.add(const Rect.fromLTWH(878, 106, 84, 28));
-      solids.add(const Rect.fromLTWH(222, 868, 84, 28));
-      solids.add(const Rect.fromLTWH(446, 868, 84, 28));
-      solids.add(const Rect.fromLTWH(878, 868, 84, 28));
+      // Top & bottom spectator bench bodies (64x48)
+      solids.add(const Rect.fromLTWH(224, 106, 64, 34));
+      solids.add(const Rect.fromLTWH(448, 106, 64, 34));
+      solids.add(const Rect.fromLTWH(880, 106, 64, 34));
+      solids.add(const Rect.fromLTWH(224, 868, 64, 34));
+      solids.add(const Rect.fromLTWH(448, 868, 64, 34));
+      solids.add(const Rect.fromLTWH(880, 868, 64, 34));
       break;
     case LobbyRoomId.southPromenade:
-      solids.add(const Rect.fromLTWH(550, 466, 76, 36));
-      solids.add(const Rect.fromLTWH(894, 466, 76, 36));
+      solids.add(const Rect.fromLTWH(552, 468, 64, 38));
+      solids.add(const Rect.fromLTWH(896, 468, 64, 38));
       break;
     case LobbyRoomId.park:
       // Central Stone Fountain & Koi Pond (walk smoothly around it!)
@@ -1557,12 +1542,12 @@ List<Rect> _buildV3RoomSolids(LobbyRoomId room) {
       }
       break;
     case LobbyRoomId.canteen:
-      solids.add(const Rect.fromLTWH(236, 194, 264, 48)); // Food Counter
-      solids.add(const Rect.fromLTWH(1052, 194, 264, 48)); // Wardrobe Counter
-      solids.add(const Rect.fromLTWH(1084, 514, 136, 48)); // Desk Workshop Counter
-      solids.add(const Rect.fromLTWH(412, 452, 108, 56)); // Dining Table 1
-      solids.add(const Rect.fromLTWH(412, 668, 108, 56)); // Dining Table 2
-      solids.add(const Rect.fromLTWH(844, 668, 108, 56)); // Dining Table 3
+      solids.add(const Rect.fromLTWH(184, 178, 352, 58)); // Food Counter + Venders
+      solids.add(const Rect.fromLTWH(1088, 184, 160, 56)); // Wardrobe Counter
+      solids.add(const Rect.fromLTWH(1088, 516, 160, 56)); // Desk Workshop Counter
+      solids.add(const Rect.fromLTWH(388, 444, 152, 58)); // Dining Table 1
+      solids.add(const Rect.fromLTWH(388, 676, 152, 58)); // Dining Table 2
+      solids.add(const Rect.fromLTWH(836, 676, 152, 58)); // Dining Table 3
       break;
   }
 

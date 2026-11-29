@@ -11,6 +11,7 @@ import 'lobby_data_service.dart';
 import 'lobby_moderation_service.dart';
 import 'lobby_radio_service.dart';
 import 'lobby_shop_service.dart';
+import 'lobby_sports_engine.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
 
@@ -233,6 +234,7 @@ class LobbyPresenceService extends ChangeNotifier {
   bool enableNetworkTransport = true;
 
   bool get isConnected => _isConnected;
+  String get selfUserId => _selfUserId;
 
   /// Number of active real-time transport channels currently connected.
   int get activeTransportCount =>
@@ -272,6 +274,20 @@ class LobbyPresenceService extends ChangeNotifier {
   void broadcastCampusRadioOrModerationUpdate() {
     if (_isDisposedOrStopped || !enableNetworkTransport) return;
     _broadcastPacketSync(type: 'campus_sync', burstDuplicate: true);
+  }
+
+  /// Broadcasts a compact P2P Sports Complex match/invite/input packet over LAN UDP + Dual MQTT!
+  void broadcastSportsPacket(Map<String, dynamic> sportPayload) {
+    if (_isDisposedOrStopped || _selfPeerKey.isEmpty || !enableNetworkTransport) {
+      return;
+    }
+    final packet = <String, dynamic>{
+      'app': 'mis_shs_lobby_v1',
+      'peerKey': _selfPeerKey,
+      ...sportPayload,
+    };
+    final utf8Payload = utf8.encode(jsonEncode(packet));
+    _sendRawBytesToAllTransports(utf8Payload);
   }
 
   static String _computePacketSignature({
@@ -325,6 +341,14 @@ class LobbyPresenceService extends ChangeNotifier {
         : null;
     _selfSessionStartMs = nowMs;
     _selfSeq = 0;
+
+    LobbySportsMatchService.instance.configureLocalIdentity(
+      userId: _selfUserId,
+      nickname: _selfNickname,
+      look: _selfLook,
+    );
+    LobbySportsMatchService.instance.onBroadcastSportsPacket =
+        broadcastSportsPacket;
 
     if (!enableNetworkTransport) return;
 
@@ -381,6 +405,7 @@ class LobbyPresenceService extends ChangeNotifier {
 
     _remotePlayers.clear();
     _lastHelloReplyToPeerMs.clear();
+    LobbySportsMatchService.instance.leaveCurrentMatch();
   }
 
   void _connectDualMqttBrokers() {
@@ -623,6 +648,10 @@ class LobbyPresenceService extends ChangeNotifier {
     if (peerKey.isEmpty || peerKey == _selfPeerKey) return;
 
     final type = (data['type'] ?? 'state').toString();
+    if (type.startsWith('sport_')) {
+      LobbySportsMatchService.instance.handleIncomingSportsPacket(data);
+      return;
+    }
     if (type == 'leave') {
       if (_remotePlayers.remove(peerKey) != null) {
         notifyListeners();

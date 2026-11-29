@@ -8,6 +8,7 @@ import 'lobby_agency_agents.dart';
 import 'lobby_data_service.dart';
 import 'lobby_presence_service.dart';
 import 'lobby_shop_service.dart';
+import 'lobby_sports_engine.dart';
 import 'pixelfx_engine.dart';
 import 'school_lobby_atmosphere.dart';
 import 'school_lobby_avatar.dart';
@@ -472,13 +473,35 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       Paint()..color = const Color(0xFF090E1A),
     );
 
+    final sportsSvc = LobbySportsMatchService.instance;
+    final activeSportsMatches = currentRoom == LobbyRoomId.sportsComplex
+        ? sportsSvc.activeMatches
+        : const <PlayerSportActivity, SportsCourtMatchState>{};
+    final localSportsMatch =
+        currentRoom == LobbyRoomId.sportsComplex ? sportsSvc.localActiveMatch : null;
+    final shakeAmp = localSportsMatch?.screenShake ?? 0.0;
+    final shakeDx =
+        shakeAmp > 0.05 ? math.sin(_effectiveTimeSec * 72.0) * shakeAmp : 0.0;
+    final shakeDy =
+        shakeAmp > 0.05 ? math.cos(_effectiveTimeSec * 61.0) * shakeAmp * 0.7 : 0.0;
+
     canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
+    canvas.translate(size.width / 2 + shakeDx, size.height / 2 + shakeDy);
     canvas.scale(cameraZoom);
     canvas.translate(-cameraCenter.dx, -cameraCenter.dy);
 
     // 2. Render Room Floor & 3/4 Perspective Walls + Doors
     _paintLobbyShell(canvas);
+
+    // 2b. Render Unity-grade Sports Complex Court Floor Overlays (Team Rings, Landing Reticle, Court Lock Badge!)
+    if (activeSportsMatches.isNotEmpty) {
+      LobbySportsCanvasPainter.paintCourtFloorOverlays(
+        canvas,
+        matches: activeSportsMatches,
+        localUserId: LobbyPresenceService.instance.selfUserId,
+        timeSec: _effectiveTimeSec,
+      );
+    }
 
     // 3. Render Floor Rugs (bottom layer)
     final pixelPaint = Paint()..filterQuality = FilterQuality.none;
@@ -498,29 +521,34 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     final drawables = <_YSortedDrawable>[];
     final classroomDeskOwners = _resolvedClassroomDeskOwners();
 
-    // 6a. Furniture pieces (non-rug) — y-sorted by the bottom base of each sprite
+    // 6a. Furniture pieces (non-rug) — accurate wall-pinning & tabletop prop Y-sorting (zero ugly overlaps!)
+    final roomBoundsTop = currentRoom.roomBounds.top;
     for (final piece in roomPieces) {
       if (piece.isFloorRug) continue;
-      if (currentRoom.isClassroom &&
-          piece.spriteKey.startsWith('chair-') &&
-          classroomDeskOwners.isNotEmpty) {
-        var replacedByCustomChair = false;
-        for (final spotId in classroomDeskOwners.keys) {
-          final geo = classroomDeskGeometryForSpotId(spotId);
-          if (geo != null &&
-              (Offset(piece.x + 16, piece.y + 12) - geo.chairCenter).distance <
-                  28.0) {
-            replacedByCustomChair = true;
-            break;
-          }
-        }
-        if (replacedByCustomChair) continue;
-      }
 
       final frameRect = assets.itemFrames[piece.spriteKey];
       final frameHeight = frameRect?.height ?? 32.0;
-      final pieceSortY =
-          piece.y <= 30.0 ? 80.0 : (piece.y + frameHeight - 8.0);
+      final isWallMounted = piece.spriteKey.startsWith('window-') ||
+          piece.spriteKey == 'wall-notice' ||
+          piece.spriteKey == 'wall-cert' ||
+          piece.spriteKey == 'wall-trophy' ||
+          piece.spriteKey == 'wall-art';
+      final isTabletopProp = piece.spriteKey == 'laptop-open' ||
+          piece.spriteKey == 'monitors-dual' ||
+          piece.spriteKey == 'ours-books' ||
+          piece.spriteKey == 'ours-radio' ||
+          piece.spriteKey == 'desk-plant';
+
+      double pieceSortY;
+      if (isWallMounted) {
+        pieceSortY = roomBoundsTop - 16.0;
+      } else if (isTabletopProp) {
+        // Render cleanly ON TOP of the 96px-tall desk/table underneath!
+        pieceSortY = piece.y + 92.0;
+      } else {
+        pieceSortY = piece.y + frameHeight - 10.0;
+      }
+
       drawables.add(
         _YSortedDrawable(
           sortY: pieceSortY,
@@ -529,45 +557,49 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       );
     }
 
-    // 6a-2. SpriteCast Personal Classroom Desks & Split-Layer Chairs (Grade 11 & Grade 12)!
+    // 6a-2. All 16 Grade 11 / 16 Grade 12 Student Desks & Split-Layer Chairs (crisp 96x48 pixel desks — ZERO sprite overlap!)
     if (currentRoom.isClassroom) {
       final daylight = _effectiveDaylight;
       for (final geo in deskGeometriesForRoom(currentRoom)) {
         final owner = classroomDeskOwners[geo.spotId];
-        if (owner == null) {
-          // Only show subtle claim tag when player walks right next to an open desk!
-          if (highlightedZone?.restSpotId == geo.spotId) {
-            drawables.add(
-              _YSortedDrawable(
-                sortY: geo.deskRect.bottom + 2.0,
-                draw: (c) => _drawOpenDeskSeatTag(c, geo),
-              ),
-            );
-          }
-          continue;
-        }
+        final chairStyle = owner?.decor.chairStyle ?? 'tan_classic';
+
+        // Crisp 96x48 wooden student desk base (always rendered cleanly to exact geo.deskRect)
         drawables.add(
           _YSortedDrawable(
-            sortY: geo.deskRect.bottom + 4.0,
-            draw: (c) => SpriteCastEngine.drawPersonalDeskOverlay(
-              c,
-              deskRect: geo.deskRect,
-              decor: owner.decor,
-              ownerLabel: owner.label,
-              isLocalOwner: owner.isLocal,
-              px: 1.9,
-              animTick: animTick,
-              isDarkMode: daylight.isNight,
-            ),
+            sortY: geo.deskRect.bottom + 2.0,
+            draw: (c) {
+              _drawStandardClassroomDesk(
+                c,
+                deskRect: geo.deskRect,
+                isClaimed: owner != null,
+                isLocalOwner: owner?.isLocal ?? false,
+              );
+              if (owner != null) {
+                SpriteCastEngine.drawPersonalDeskOverlay(
+                  c,
+                  deskRect: geo.deskRect,
+                  decor: owner.decor,
+                  ownerLabel: owner.label,
+                  isLocalOwner: owner.isLocal,
+                  px: 1.9,
+                  animTick: animTick,
+                  isDarkMode: daylight.isNight,
+                );
+              } else if (highlightedZone?.restSpotId == geo.spotId) {
+                _drawOpenDeskSeatTag(c, geo);
+              }
+            },
           ),
         );
+        // Split-layer student chair: base behind sitting avatar, backrest in front
         drawables.add(
           _YSortedDrawable(
             sortY: geo.chairCenter.dy - 4.0,
             draw: (c) => SpriteCastEngine.drawPixelDeskChairBase(
               c,
               geo.chairCenter,
-              chairStyle: owner.decor.chairStyle,
+              chairStyle: chairStyle,
               px: 2.0,
             ),
           ),
@@ -578,7 +610,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
             draw: (c) => SpriteCastEngine.drawPixelDeskChairBackrestFront(
               c,
               geo.chairCenter,
-              chairStyle: owner.decor.chairStyle,
+              chairStyle: chairStyle,
               px: 2.0,
               animTick: animTick,
             ),
@@ -632,8 +664,34 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       );
     }
 
-    // 6c. Live Multiplayer Remote Players in this room (with smooth 60 FPS movement, Sit/Nap/Sleep poses & live Thought Bubbles!)
+    // Track userIds currently rendered inside an active P2P Sports Court match
+    // so we NEVER draw duplicate avatars overlapping on/near the court!
+    final activeCourtUserIds = <String>{};
+    if (activeSportsMatches.isNotEmpty) {
+      for (final m in activeSportsMatches.values) {
+        for (final slot in m.players) {
+          if (!slot.isOccupied) continue;
+          if (!slot.isBot) activeCourtUserIds.add(slot.userId);
+          final slotRef = slot;
+          final sportRef = m.sport;
+          drawables.add(
+            _YSortedDrawable(
+              sortY: slotRef.pos.dy,
+              draw: (c) => _drawSportsMatchSlotAvatar(
+                c,
+                slot: slotRef,
+                sport: sportRef,
+                pixelPaint: pixelPaint,
+              ),
+            ),
+          );
+        }
+      }
+    }
+
+    // 6c. Live Multiplayer Remote Players in this room (excluding those already rendered cleanly in a Sports Court slot!)
     for (final rp in remotePlayers) {
+      if (activeCourtUserIds.contains(rp.userId)) continue;
       drawables.add(
         _YSortedDrawable(
           // Resting characters sort at +38px so they render ON TOP OF sofa/bench/chair cushions!
@@ -705,18 +763,30 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     }
 
     // 6e. Player Avatar + Rest/Sports Pose + Held Street-Food/Cafeteria Prop + Nameplate
-    drawables.add(
-      _YSortedDrawable(
-        sortY: playerRestState.isResting
-            ? playerPos.dy + 38.0
-            : playerPos.dy,
-        draw: (c) => _drawPlayer(c, pixelPaint),
-      ),
-    );
+    //     (skipped if already rendered inside an authoritative Sports Match slot!)
+    if (!activeCourtUserIds.contains(LobbyPresenceService.instance.selfUserId)) {
+      drawables.add(
+        _YSortedDrawable(
+          sortY: playerRestState.isResting
+              ? playerPos.dy + 38.0
+              : playerPos.dy,
+          draw: (c) => _drawPlayer(c, pixelPaint),
+        ),
+      );
+    }
 
     drawables.sort((a, b) => a.sortY.compareTo(b.sortY));
     for (final item in drawables) {
       item.draw(canvas);
+    }
+
+    // 6f. Airborne 2.5D Sports Projectiles, Motion Trails, Sparks & Impact Callouts!
+    if (activeSportsMatches.isNotEmpty) {
+      LobbySportsCanvasPainter.paintCourtProjectilesAndVfx(
+        canvas,
+        matches: activeSportsMatches,
+        timeSec: _effectiveTimeSec,
+      );
     }
 
     // 7. Device-Clock Auto-Nighttime / Dawn / Sunset Subtractive Lightmap + Warm Lamp Bloom + Park Fireflies!
@@ -1047,162 +1117,149 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     );
   }
 
-  /// Renders Pokémon-inspired Walk Paths (`LobbyWalkPathSegment`) across each room:
-  /// - Outdoor (`park`): Pokémon Route sandy cobblestone trails (`#E7CBA9`) with rounded stepping stones
-  ///   and pixel grass-tuft borders (`#3F6212` / `#65A30D`).
-  /// - Indoor (`mainLobby`, `classroom`, `canteen`, `facultyRoom`): Pokémon Center / PokéMart woven runner
-  ///   carpets with double-stitched pixel gold/cream trim (`#FDE68A` / `#78350F`) and woven diamond emblems.
+  /// Renders seamless unified Walk Paths (`LobbyWalkPathSegment`) across each room using
+  /// `PathOperation.union` so perpendicular corridors & crossroads have ZERO overlapping border seams!
   void _paintGuidedWalkPaths(Canvas canvas, Paint pixelPaint) {
     final segments = walkPathsForRoom(currentRoom);
+    if (segments.isEmpty) return;
+
+    final isOutdoor =
+        currentRoom == LobbyRoomId.park || segments.first.style == 'paving';
+    final style = segments.first.style;
+
+    // Combine all segment rects into one clean seamless union silhouette
+    var unionPath = Path();
+    var unionBounds = segments.first.rect;
     for (final seg in segments) {
-      final r = seg.rect;
-      final isOutdoor = currentRoom == LobbyRoomId.park || seg.style == 'paving';
+      final segPath = Path()
+        ..addRRect(
+          RRect.fromRectAndRadius(seg.rect, const Radius.circular(6)),
+        );
+      unionPath = Path.combine(PathOperation.union, unionPath, segPath);
+      unionBounds = unionBounds.expandToInclude(seg.rect);
+    }
 
-      final cStart = (r.left / kTileSize).floor();
-      final cEnd = (r.right / kTileSize).ceil();
-      final rStart = (r.top / kTileSize).floor();
-      final rEnd = (r.bottom / kTileSize).ceil();
+    final cStart = (unionBounds.left / kTileSize).floor();
+    final cEnd = (unionBounds.right / kTileSize).ceil();
+    final rStart = (unionBounds.top / kTileSize).floor();
+    final rEnd = (unionBounds.bottom / kTileSize).ceil();
 
-      canvas.save();
-      canvas.clipRRect(RRect.fromRectAndRadius(r, const Radius.circular(6)));
+    canvas.save();
+    canvas.clipPath(unionPath);
 
-      for (var row = rStart; row < rEnd; row++) {
-        for (var col = cStart; col < cEnd; col++) {
-          final dst = Rect.fromLTWH(
-              col * kTileSize, row * kTileSize, kTileSize, kTileSize);
-          int tileId;
-          switch (seg.style) {
-            case 'paving':
-              tileId = (18 + (row % 2)) * 16 + 8 + (col % 4) + 1;
-              break;
-            case 'carpet_gold':
-              tileId = 204; // warm crimson Pokémon Center runner
-              break;
-            case 'carpet_royal':
-              tileId = 207; // royal mauve runner
-              break;
-            case 'carpet_blue':
-              tileId = 140; // slate runner
-              break;
-            case 'checker':
-              tileId = 175; // olive checker runner
-              break;
-            case 'wood_aisle':
-            default:
-              tileId = 242; // warm oak aisle
-              break;
-          }
-          canvas.drawImageRect(
-            assets.floorSheet,
-            _floorSheetTileRect(tileId),
-            dst,
-            pixelPaint,
+    for (var row = rStart; row < rEnd; row++) {
+      for (var col = cStart; col < cEnd; col++) {
+        final dst = Rect.fromLTWH(
+          col * kTileSize,
+          row * kTileSize,
+          kTileSize,
+          kTileSize,
+        );
+        int tileId;
+        switch (style) {
+          case 'paving':
+            tileId = (18 + (row % 2)) * 16 + 8 + (col % 4) + 1;
+            break;
+          case 'carpet_gold':
+            tileId = 204;
+            break;
+          case 'carpet_royal':
+            tileId = 207;
+            break;
+          case 'carpet_blue':
+            tileId = 140;
+            break;
+          case 'checker':
+            tileId = 175;
+            break;
+          case 'wood_aisle':
+          default:
+            tileId = 242;
+            break;
+        }
+        canvas.drawImageRect(
+          assets.floorSheet,
+          _floorSheetTileRect(tileId),
+          dst,
+          pixelPaint,
+        );
+      }
+    }
+
+    if (isOutdoor) {
+      canvas.drawRect(
+        unionBounds,
+        Paint()
+          ..color = const Color(0xFFE7CBA9)
+              .withValues(alpha: _effectiveDaylight.isNight ? 0.18 : 0.32),
+      );
+      final stoneFill = Paint()
+        ..color = const Color(0xFFD6B48A)
+            .withValues(alpha: _effectiveDaylight.isNight ? 0.42 : 0.62);
+      final stoneRim = Paint()
+        ..color = const Color(0xFF8C6D46)
+            .withValues(alpha: _effectiveDaylight.isNight ? 0.50 : 0.62)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2;
+
+      for (var y = unionBounds.top + 14; y < unionBounds.bottom - 10; y += 28) {
+        for (var x = unionBounds.left + 16; x < unionBounds.right - 12; x += 32) {
+          final jitterX = (((x.toInt() * 7 + y.toInt() * 13) % 7) - 3).toDouble();
+          final jitterY = (((x.toInt() * 11 + y.toInt() * 5) % 5) - 2).toDouble();
+          final stoneRect = RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: Offset(x + jitterX, y + jitterY),
+              width: 16,
+              height: 10,
+            ),
+            const Radius.circular(4),
           );
+          canvas.drawRRect(stoneRect, stoneFill);
+          canvas.drawRRect(stoneRect, stoneRim);
         }
       }
-
-      if (isOutdoor) {
-        // Pokémon FireRed/Emerald sandy route tint + pixel stepping stones
-        canvas.drawRect(
-          r,
-          Paint()
-            ..color = const Color(0xFFE7CBA9)
-                .withValues(alpha: isDarkMode ? 0.22 : 0.34),
+    } else {
+      // Subtle unified woven texture across the entire runner union (zero overlapping lines!)
+      final weavePaint = Paint()
+        ..color = Colors.black.withValues(alpha: 0.06)
+        ..strokeWidth = 1.0;
+      for (var y = unionBounds.top + 4; y < unionBounds.bottom; y += 8) {
+        canvas.drawLine(
+          Offset(unionBounds.left, y),
+          Offset(unionBounds.right, y),
+          weavePaint,
         );
-        final stoneFill = Paint()
-          ..color = const Color(0xFFD6B48A)
-              .withValues(alpha: isDarkMode ? 0.45 : 0.65);
-        final stoneRim = Paint()
-          ..color = const Color(0xFF8C6D46)
-              .withValues(alpha: isDarkMode ? 0.55 : 0.65)
+      }
+    }
+    canvas.restore();
+
+    // Stroke ONLY the outer unified silhouette — zero internal seams at intersections!
+    if (isOutdoor) {
+      canvas.drawPath(
+        unionPath,
+        Paint()
+          ..color = const Color(0xFF3F6212)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2;
-
-        for (var y = r.top + 14; y < r.bottom - 10; y += 28) {
-          for (var x = r.left + 16; x < r.right - 12; x += 32) {
-            final jitterX = (((x.toInt() * 7 + y.toInt() * 13) % 7) - 3).toDouble();
-            final jitterY = (((x.toInt() * 11 + y.toInt() * 5) % 5) - 2).toDouble();
-            final stoneRect = RRect.fromRectAndRadius(
-              Rect.fromCenter(
-                center: Offset(x + jitterX, y + jitterY),
-                width: 16,
-                height: 10,
-              ),
-              const Radius.circular(4),
-            );
-            canvas.drawRRect(stoneRect, stoneFill);
-            canvas.drawRRect(stoneRect, stoneRim);
-          }
-        }
-      } else {
-        // Subtle woven indoor carpet texture lines (every 8px)
-        final weavePaint = Paint()
-          ..color = Colors.black.withValues(alpha: 0.08)
-          ..strokeWidth = 1.0;
-        for (var y = r.top + 4; y < r.bottom; y += 8) {
-          canvas.drawLine(Offset(r.left, y), Offset(r.right, y), weavePaint);
-        }
-
-        // Woven Pokémon Center diamond pattern along the center of the runner
-        final isVertical = r.height > r.width;
-        final length = isVertical ? r.height : r.width;
-        final steps = (length / 64.0).floor().clamp(1, 16);
-        final diamondFill = Paint()
-          ..color = const Color(0xFFFDE68A).withValues(alpha: 0.38);
-        final diamondStroke = Paint()
-          ..color = const Color(0xFF78350F).withValues(alpha: 0.45)
+          ..strokeWidth = 2.4
+          ..strokeJoin = StrokeJoin.round,
+      );
+    } else {
+      canvas.drawPath(
+        unionPath,
+        Paint()
+          ..color = const Color(0xFF78350F)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0;
-        for (var i = 1; i <= steps; i++) {
-          final frac = i / (steps + 1);
-          final center = isVertical
-              ? Offset(r.center.dx, r.top + r.height * frac)
-              : Offset(r.left + r.width * frac, r.center.dy);
-          final path = Path()
-            ..moveTo(center.dx, center.dy - 6)
-            ..lineTo(center.dx + 6, center.dy)
-            ..lineTo(center.dx, center.dy + 6)
-            ..lineTo(center.dx - 6, center.dy)
-            ..close();
-          canvas.drawPath(path, diamondFill);
-          canvas.drawPath(path, diamondStroke);
-        }
-      }
-      canvas.restore();
-
-      if (isOutdoor) {
-        // Pokémon grass-tuft & pebble edging along path perimeter
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(r, const Radius.circular(6)),
-          Paint()
-            ..color = const Color(0xFF3F6212)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.6,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(r.deflate(2.2), const Radius.circular(5)),
-          Paint()
-            ..color = const Color(0xFFA16207).withValues(alpha: 0.70)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4,
-        );
-      } else {
-        // Double-stitched pixel cream/gold carpet trim
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(r, const Radius.circular(4)),
-          Paint()
-            ..color = const Color(0xFF78350F)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.6,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(r.deflate(2.2), const Radius.circular(3)),
-          Paint()
-            ..color = const Color(0xFFFDE68A).withValues(alpha: 0.85)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6,
-        );
-      }
+          ..strokeWidth = 2.6
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.drawPath(
+        unionPath,
+        Paint()
+          ..color = const Color(0xFFFDE68A).withValues(alpha: 0.65)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..strokeJoin = StrokeJoin.round,
+      );
     }
   }
 
@@ -1277,6 +1334,62 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
           ..strokeWidth = 2.2,
       );
     }
+  }
+
+  /// Renders a crisp, non-overlapping 96x48 pixel wooden student desk in Grade 11 & Grade 12 Classrooms.
+  void _drawStandardClassroomDesk(
+    Canvas canvas, {
+    required Rect deskRect,
+    required bool isClaimed,
+    required bool isLocalOwner,
+  }) {
+    // Grounded desk shadow
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        deskRect.shift(const Offset(0, 5)),
+        const Radius.circular(4),
+      ),
+      Paint()..color = Colors.black.withValues(alpha: 0.22),
+    );
+    // Steel/wood legs
+    final legPaint = Paint()..color = const Color(0xFF475569);
+    canvas.drawRect(
+      Rect.fromLTWH(deskRect.left + 6, deskRect.bottom - 4, 5, 8),
+      legPaint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(deskRect.right - 11, deskRect.bottom - 4, 5, 8),
+      legPaint,
+    );
+    // Front wooden desk skirt
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(deskRect.left, deskRect.top + 10, deskRect.width, deskRect.height - 10),
+        const Radius.circular(4),
+      ),
+      Paint()..color = const Color(0xFF92400E),
+    );
+    // Warm honey-oak desktop surface
+    final topRect = Rect.fromLTWH(deskRect.left, deskRect.top, deskRect.width, deskRect.height - 8);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(topRect, const Radius.circular(4)),
+      Paint()..color = const Color(0xFFD9A066),
+    );
+    // Subtle woodgrain highlight
+    canvas.drawRect(
+      Rect.fromLTWH(topRect.left + 4, topRect.top + 4, topRect.width - 8, 4),
+      Paint()..color = const Color(0xFFEBC292).withValues(alpha: 0.72),
+    );
+    // Crisp outline (gold highlight if it's the local student's claimed desk!)
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(deskRect, const Radius.circular(4)),
+      Paint()
+        ..color = isLocalOwner
+            ? const Color(0xFFFACC15)
+            : (isClaimed ? const Color(0xFF78350F) : const Color(0xFF5C3A21))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isLocalOwner ? 1.8 : 1.3,
+    );
   }
 
   /// Renders a subtle pixel seat badge on unclaimed Classroom personal desks
@@ -1951,173 +2064,222 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     final fx = frameIdx * kCharFrameWidth;
 
     if (restState == PlayerRestState.sleeping) {
-      // 1. Crisp 2x2-pixel-grid pillow on the left cushion (`pos.dx - 28, pos.dy - 20`)
-      final px = pos.dx - 28.0;
-      final py = pos.dy - 20.0;
-      const pw = 20.0;
-      const ph = 18.0;
-      canvas.drawRect(
-        Rect.fromLTWH(px, py, pw, ph),
-        Paint()..color = const Color(0xFF334155),
+      // Smooth 60 FPS chest breathing & gentle head rise
+      final breath = math.sin(tSec * 1.65);
+      final breathY = breath * 1.25;
+      final cushionY = pos.dy - 11.0;
+
+      // 1. Plush rounded cream pillow tucked under the character's head
+      final pillowRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(pos.dx - 32.0, cushionY - 12.0, 22.0, 20.0),
+        const Radius.circular(6),
       );
-      canvas.drawRect(
-        Rect.fromLTWH(px + 2, py + 2, pw - 4, ph - 4),
+      canvas.drawRRect(
+        pillowRect.shift(const Offset(0, 2)),
+        Paint()..color = Colors.black.withValues(alpha: 0.22),
+      );
+      canvas.drawRRect(
+        pillowRect,
         Paint()..color = const Color(0xFFF8FAFC),
       );
-      canvas.drawRect(
-        Rect.fromLTWH(px + 4, py + ph - 4, pw - 6, 2),
-        Paint()..color = const Color(0xFFCBD5E1),
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(pos.dx - 30.0, cushionY - 10.0, 18.0, 6.0),
+          const Radius.circular(4),
+        ),
+        Paint()..color = Colors.white,
+      );
+      canvas.drawRRect(
+        pillowRect,
+        Paint()
+          ..color = const Color(0xFF94A3B8)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
       );
 
-      // 2. Rotate ONLY the character's head (`y = 18..45`, height `28`) `-90°` onto the pillow
-      // so no arms or shoulders stick out above/below the sofa!
-      final headSrc = Rect.fromLTWH(fx, 18, kCharFrameWidth, 28);
-      final skinSampleSrc = Rect.fromLTWH(fx + 14, 38, 2, 2);
+      // 2. Character's full head + hair/hat (`y = 4..44`, height `40`) resting naturally on the pillow
+      //    at a cozy `-78°` angle (never chopping hair/hats and never sampling bad face pixels!)
+      final headSrc = Rect.fromLTWH(fx, 4, kCharFrameWidth, 40);
       canvas.save();
-      canvas.translate(pos.dx - 8.0, pos.dy - 10.0);
-      canvas.rotate(-math.pi / 2);
+      canvas.translate(pos.dx - 13.0, cushionY - 2.0 + breathY * 0.45);
+      canvas.rotate(-1.36); // ~ -78 degrees natural side-rest
       final headDst = Rect.fromCenter(
         center: Offset.zero,
-        width: kCharFrameWidth,
-        height: 28,
+        width: kCharFrameWidth * 0.94,
+        height: 38.0,
       );
       canvas.drawImageRect(sheet, headSrc, headDst, pixelPaint);
 
-      // Skin-tone adaptive closed eyelids inside the rotated head frame (`top = -14` corresponds to `y = 18`)
+      // Soft warm sleeping eyelids (`︶  ︶`) & rosy blush (no broken skin-sample rectangles!)
+      final lidPaint = Paint()
+        ..color = const Color(0xFF2D1E1E)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(
+        const Rect.fromLTWH(-7.5, 5.0, 4.6, 3.2),
+        0.15,
+        math.pi - 0.3,
+        false,
+        lidPaint,
+      );
+      canvas.drawArc(
+        const Rect.fromLTWH(2.9, 5.0, 4.6, 3.2),
+        0.15,
+        math.pi - 0.3,
+        false,
+        lidPaint,
+      );
+      final blushPaint = Paint()
+        ..color = const Color(0xFFF472B6).withValues(alpha: 0.36);
+      canvas.drawOval(const Rect.fromLTWH(-9.0, 8.2, 3.5, 2.0), blushPaint);
+      canvas.drawOval(const Rect.fromLTWH(5.5, 8.2, 3.5, 2.0), blushPaint);
+      canvas.restore();
+
+      // 3. Little shoes/feet peeking neatly out the right end of the blanket for accurate human proportions
+      final feetSrc = Rect.fromLTWH(fx + 6, 56, 20, 8);
+      canvas.save();
+      canvas.translate(pos.dx + 28.0, cushionY - 1.0);
+      canvas.rotate(-math.pi / 2);
       canvas.drawImageRect(
         sheet,
-        skinSampleSrc,
-        const Rect.fromLTWH(-16 + 10, -14 + 22, 2, 4),
+        feetSrc,
+        const Rect.fromCenter(center: Offset.zero, width: 16, height: 7),
         pixelPaint,
-      );
-      canvas.drawImageRect(
-        sheet,
-        skinSampleSrc,
-        const Rect.fromLTWH(-16 + 20, -14 + 22, 2, 4),
-        pixelPaint,
-      );
-      final eyelashPaint = Paint()..color = const Color(0xFF3B2F2F);
-      canvas.drawRect(
-        const Rect.fromLTWH(-16 + 9, -14 + 24, 4, 2),
-        eyelashPaint,
-      );
-      canvas.drawRect(
-        const Rect.fromLTWH(-16 + 19, -14 + 24, 4, 2),
-        eyelashPaint,
       );
       canvas.restore();
 
-      // 3. Crisp 2x2-pixel-grid quilted blanket starting right at the chin (`pos.dx + 4`)
-      final bx = pos.dx + 4.0;
-      final by = pos.dy - 20.0;
-      const bw = 24.0;
-      const bh = 20.0;
-      // Outer pixel border
-      canvas.drawRect(
+      // 4. Contoured cozy quilted blanket rising & falling gently with 60 FPS breathing!
+      final bx = pos.dx - 2.0;
+      final by = cushionY - 11.5 - breathY * 0.65;
+      const bw = 30.0;
+      final bh = 21.0 + breathY * 0.65;
+      final blanketRRect = RRect.fromRectAndRadius(
         Rect.fromLTWH(bx, by, bw, bh),
-        Paint()..color = const Color(0xFF1E293B),
+        const Radius.circular(7),
       );
-      // Main quilt fill
-      canvas.drawRect(
-        Rect.fromLTWH(bx + 2, by + 2, bw - 4, bh - 4),
-        Paint()..color = const Color(0xFF3B82F6),
+      // Soft drop shadow
+      canvas.drawRRect(
+        blanketRRect.shift(const Offset(0, 2)),
+        Paint()..color = Colors.black.withValues(alpha: 0.24),
       );
-      // Folded white sheet collar on the left edge (under the chin)
-      canvas.drawRect(
-        Rect.fromLTWH(bx + 2, by + 2, 4, bh - 4),
-        Paint()..color = const Color(0xFFF1F5F9),
+      // Warm indigo/sky quilted blanket gradient
+      canvas.drawRRect(
+        blanketRRect,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset(bx, by),
+            Offset(bx, by + bh),
+            const [Color(0xFF60A5FA), Color(0xFF2563EB), Color(0xFF1D4ED8)],
+            const [0.0, 0.55, 1.0],
+          ),
       );
-      canvas.drawRect(
-        Rect.fromLTWH(bx + 6, by + 2, 2, bh - 4),
-        Paint()..color = const Color(0xFFCBD5E1),
+      // Cream folded sheet collar tucked neatly beneath the chin
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(
+          Rect.fromLTWH(bx, by + 1, 6.5, bh - 2),
+          topLeft: const Radius.circular(6),
+          bottomLeft: const Radius.circular(6),
+        ),
+        Paint()..color = const Color(0xFFF8FAFC),
       );
-      // Top highlight & bottom shadow bands
-      canvas.drawRect(
-        Rect.fromLTWH(bx + 8, by + 2, bw - 10, 4),
-        Paint()..color = const Color(0xFF60A5FA),
+      // Soft curved quilt drape folds
+      final foldPaint = Paint()
+        ..color = const Color(0xFF1E40AF).withValues(alpha: 0.45)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4;
+      canvas.drawLine(
+        Offset(bx + 13, by + 3),
+        Offset(bx + 12, by + bh - 3),
+        foldPaint,
       );
-      canvas.drawRect(
-        Rect.fromLTWH(bx + 8, by + bh - 6, bw - 10, 4),
-        Paint()..color = const Color(0xFF2563EB),
+      canvas.drawLine(
+        Offset(bx + 21, by + 3),
+        Offset(bx + 20, by + bh - 3),
+        foldPaint,
       );
-      // Vertical pixel quilt stitch lines
-      final stitchPaint = Paint()..color = const Color(0xFF1D4ED8);
-      canvas.drawRect(
-        Rect.fromLTWH(bx + 12, by + 2, 2, bh - 4),
-        stitchPaint,
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(bx + 18, by + 2, 2, bh - 4),
-        stitchPaint,
+      canvas.drawRRect(
+        blanketRRect,
+        Paint()
+          ..color = const Color(0xFF1E3A8A)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.3,
       );
 
-      // 4. Animated rising `💤 Zzz...` sleep particles
-      final floatOffset = (animTick % 12) * 1.3;
-      final zzzTp = TextPainter(
-        text: const TextSpan(
-          text: '💤 Zzz...',
-          style: TextStyle(
-            color: Color(0xFFC4B5FD),
-            fontSize: 9.5,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      zzzTp.paint(
+      // 5. Smooth 60 FPS drifting translucent `z` -> `Z` -> `Z` sleep particles
+      _paintSmoothSleepZzz(
         canvas,
-        Offset(pos.dx + 4, pos.dy - 40 - floatOffset),
+        origin: Offset(pos.dx - 10.0, cushionY - 22.0),
+        timeSec: tSec,
+        count: 3,
       );
     } else if (restState == PlayerRestState.sitting ||
         restState == PlayerRestState.napping) {
-      // Gentle 2px pixel breathing nod when napping
-      final nodY = restState == PlayerRestState.napping
-          ? ((animTick ~/ 8) % 2) * 2.0
-          : 0.0;
+      final isNapping = restState == PlayerRestState.napping;
+      final breath = math.sin(tSec * (isNapping ? 1.75 : 2.3));
+      final breathPx = isNapping ? breath * 1.15 : breath * 0.45;
       final ox = pos.dx - kCharFrameWidth / 2;
-      final oy = pos.dy - 56.0 + nodY;
+      final oy = pos.dy - 54.0 + (isNapping ? 2.5 : 0.0) + breathPx;
 
-      // 1. Intact Upper Body, Arms & Hips (`y = 0..55`, height `56`) seated on the cushion
-      final upperSrc = Rect.fromLTWH(fx, 0, kCharFrameWidth, 56);
-      final upperDst = Rect.fromLTWH(ox, oy, kCharFrameWidth, 56);
-      canvas.drawImageRect(sheet, upperSrc, upperDst, pixelPaint);
-
-      // 2. Foreshortened seated pixel-art Feet/Shoes (`y = 60..63`, height `4`) tucked directly below
+      // 1. Foreshortened seated shoes/feet tucked neatly beneath the seat edge
       if (facing != AvatarFacing.up) {
-        final feetSrc = Rect.fromLTWH(fx, 60, kCharFrameWidth, 4);
-        final feetDst = Rect.fromLTWH(ox, pos.dy, kCharFrameWidth, 4);
+        final feetSrc = Rect.fromLTWH(fx, 59, kCharFrameWidth, 5);
+        final feetDst = Rect.fromLTWH(ox, pos.dy - 1.0, kCharFrameWidth, 5);
         canvas.drawImageRect(sheet, feetSrc, feetDst, pixelPaint);
       }
 
-      // 3. When Napping (and not facing away), draw skin-tone adaptive closed eyelids
-      if (restState == PlayerRestState.napping && facing != AvatarFacing.up) {
-        final skinSampleSrc = Rect.fromLTWH(fx + 14, 38, 2, 2);
-        canvas.drawImageRect(
-          sheet,
-          skinSampleSrc,
-          Rect.fromLTWH(ox + 10, oy + 40, 2, 4),
-          pixelPaint,
+      // 2. Seated/Napping upper body & head with accurate posture!
+      final upperSrc = Rect.fromLTWH(fx, 0, kCharFrameWidth, 56);
+      final upperDst = Rect.fromLTWH(ox, oy, kCharFrameWidth, 56);
+
+      if (isNapping && facing == AvatarFacing.up) {
+        // Desk Nap Pose: lean smoothly forward onto the desk with resting arms cushion
+        canvas.save();
+        canvas.translate(pos.dx, pos.dy - 10.0);
+        canvas.scale(1.02, 0.91 + breath * 0.015);
+        canvas.translate(-pos.dx, -(pos.dy - 10.0));
+        canvas.drawImageRect(sheet, upperSrc, upperDst.shift(const Offset(0, 4.5)), pixelPaint);
+        canvas.restore();
+      } else if (isNapping) {
+        // Bench / Sofa / Chair Nap Pose: relaxed slight sleepy head-tilt sway
+        final nodAngle = 0.08 + math.sin(tSec * 1.55) * 0.04;
+        canvas.save();
+        canvas.translate(pos.dx, pos.dy - 16.0);
+        canvas.rotate(nodAngle);
+        canvas.translate(-pos.dx, -(pos.dy - 16.0));
+        canvas.drawImageRect(sheet, upperSrc, upperDst, pixelPaint);
+
+        // Soft curved closed sleeping lashes + gentle rosy cheeks (accurate & non-destructive)
+        final lidPaint = Paint()
+          ..color = const Color(0xFF2D1E1E)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..strokeCap = StrokeCap.round;
+        canvas.drawArc(
+          Rect.fromLTWH(ox + 9.2, oy + 40.5, 4.4, 3.0),
+          0.15,
+          math.pi - 0.3,
+          false,
+          lidPaint,
         );
-        canvas.drawImageRect(
-          sheet,
-          skinSampleSrc,
-          Rect.fromLTWH(ox + 20, oy + 40, 2, 4),
-          pixelPaint,
+        canvas.drawArc(
+          Rect.fromLTWH(ox + 18.4, oy + 40.5, 4.4, 3.0),
+          0.15,
+          math.pi - 0.3,
+          false,
+          lidPaint,
         );
-        final eyelashPaint = Paint()..color = const Color(0xFF3B2F2F);
-        canvas.drawRect(
-          Rect.fromLTWH(ox + 9, oy + 42, 4, 2),
-          eyelashPaint,
-        );
-        canvas.drawRect(
-          Rect.fromLTWH(ox + 19, oy + 42, 4, 2),
-          eyelashPaint,
-        );
+        final blushPaint = Paint()
+          ..color = const Color(0xFFF472B6).withValues(alpha: 0.32);
+        canvas.drawOval(Rect.fromLTWH(ox + 7.5, oy + 43.2, 3.4, 1.8), blushPaint);
+        canvas.drawOval(Rect.fromLTWH(ox + 21.0, oy + 43.2, 3.4, 1.8), blushPaint);
+        canvas.restore();
+      } else {
+        // Crisp upright sitting pose with gentle 60 FPS breathing
+        canvas.drawImageRect(sheet, upperSrc, upperDst, pixelPaint);
       }
 
-      // 4. When facing UP on an actual desk chair (not a bench, stool, sofa, or picnic rug),
-      // overlay the chair backrest behind their back — tinting to the student's custom
-      // `tableDecor.chairPrimaryColor` when seated at their personal Classroom desk!
+      // 3. When facing UP on an actual non-classroom desk chair, overlay backrest behind back
       if (facing == AvatarFacing.up) {
         LobbyRestSpot? nearestSpot;
         var bestSpotDist = 34.0;
@@ -2137,7 +2299,6 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         final isWoodenDeskChair = !isBacklessOrBench &&
             (spotId.contains('chair') ||
                 spotId.contains('desk') ||
-                currentRoom == LobbyRoomId.classroom ||
                 currentRoom == LobbyRoomId.facultyRoom);
 
         if (isWoodenDeskChair && !currentRoom.isClassroom) {
@@ -2162,18 +2323,12 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         }
       }
 
-      if (restState == PlayerRestState.napping) {
-        final floatOffset = (animTick % 10) * 1.1;
-        final napTp = TextPainter(
-          text: const TextSpan(
-            text: '😪 💤',
-            style: TextStyle(fontSize: 10.5),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        napTp.paint(
+      if (isNapping) {
+        _paintSmoothSleepZzz(
           canvas,
-          Offset(pos.dx + 12, pos.dy - 48 - floatOffset),
+          origin: Offset(pos.dx + 10.0, pos.dy - 46.0),
+          timeSec: tSec,
+          count: 2,
         );
       } else if (treatId != null && treatId.isNotEmpty) {
         SchoolLobbyAtmospherePainter.paintAvatarHeldTreatProp(
@@ -2226,6 +2381,48 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
           timeSec: tSec,
         );
       }
+    }
+  }
+
+  /// Renders smooth 60 FPS floating `z` -> `Z` sleep particles curving upward with alpha fade.
+  void _paintSmoothSleepZzz(
+    Canvas canvas, {
+    required Offset origin,
+    required double timeSec,
+    int count = 3,
+  }) {
+    for (var i = 0; i < count; i++) {
+      final phase = (timeSec * 0.55 + i / count) % 1.0;
+      final riseY = phase * 26.0;
+      final driftX = math.sin(phase * math.pi * 2.0 + i) * 5.5 + phase * 6.0;
+      final alpha = (phase < 0.2
+              ? phase / 0.2
+              : (phase > 0.72 ? (1.0 - phase) / 0.28 : 1.0))
+          .clamp(0.0, 1.0);
+      final fontSize = 7.5 + phase * 4.5;
+      final glyph = phase < 0.45 ? 'z' : 'Z';
+      final tp = TextPainter(
+        text: TextSpan(
+          text: glyph,
+          style: TextStyle(
+            color: const Color(0xFFE0E7FF).withValues(alpha: alpha * 0.92),
+            fontSize: fontSize,
+            fontWeight: FontWeight.w900,
+            shadows: [
+              Shadow(
+                color: const Color(0xFF1E1B4B).withValues(alpha: alpha * 0.75),
+                blurRadius: 3,
+                offset: const Offset(0, 1),
+              ),
+            ],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(
+        canvas,
+        Offset(origin.dx + driftX - tp.width / 2, origin.dy - riseY - tp.height / 2),
+      );
     }
   }
 
@@ -2427,6 +2624,149 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         isHighlighted: isHighlighted,
       );
     }
+  }
+
+  /// Renders a participant (Local Player, Remote Classmate, or Campus Bot) inside an active
+  /// Unity-grade 2.5D Sports Court match with smooth jump elevation, squash-and-stretch,
+  /// dynamic racket/paddle/sipa swing arcs, and compact team-colored name tag!
+  void _drawSportsMatchSlotAvatar(
+    Canvas canvas, {
+    required SportsPlayerSlot slot,
+    required PlayerSportActivity sport,
+    required Paint pixelPaint,
+  }) {
+    final tSec = _effectiveTimeSec;
+    final isLocal =
+        !slot.isBot && slot.userId == LobbyPresenceService.instance.selfUserId;
+
+    ui.Image? sheet;
+    if (isLocal) {
+      sheet = playerSheet;
+    } else if (!slot.isBot) {
+      for (final rp in remotePlayers) {
+        if (rp.userId == slot.userId && rp.spriteSheet != null) {
+          sheet = rp.spriteSheet;
+          break;
+        }
+      }
+    }
+    if (sheet == null) {
+      final presetKey = slot.look.presetName.toLowerCase();
+      for (final entry in assets.npcSheets.entries) {
+        if (entry.key.toLowerCase().contains(presetKey)) {
+          sheet = entry.value;
+          break;
+        }
+      }
+      sheet ??= assets.npcSheets.values.isNotEmpty
+          ? assets.npcSheets.values.elementAt(
+              (slot.slotIndex + slot.team * 2) % assets.npcSheets.length,
+            )
+          : playerSheet;
+    }
+
+    final jumpY = -slot.jumpZ;
+    final shadowScale = (1.0 - slot.jumpZ / 55.0).clamp(0.55, 1.0);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(slot.pos.dx, slot.pos.dy + 4),
+        width: 24 * shadowScale,
+        height: 9 * shadowScale,
+      ),
+      Paint()..color = Colors.black.withValues(alpha: 0.34 * shadowScale),
+    );
+
+    if (sheet != null) {
+      final stepFrame =
+          slot.isWalking ? (tSec * 9.0).floor() % kCharFramesPerDirection : 0;
+      final frameIdx = computeCharacterFrameIndex(
+        facing: slot.facing,
+        isWalking: slot.isWalking,
+        stepFrame: stepFrame,
+      );
+      final fx = frameIdx * kCharFrameWidth;
+      final src = Rect.fromLTWH(fx, 0, kCharFrameWidth, kCharFrameHeight);
+      final drawPos = Offset(slot.pos.dx, slot.pos.dy + jumpY);
+      final dst = Rect.fromLTWH(
+        drawPos.dx - kCharFrameWidth / 2,
+        drawPos.dy - kCharFrameHeight + 8,
+        kCharFrameWidth,
+        kCharFrameHeight,
+      );
+
+      // Bug P3 fix (PixelFX Act Rule — "A hit needs a body behind it!"):
+      // 1) Wind-up (`swing > 0.78`): body coils BACKWARD opposite the shot
+      // 2) Release / Contact (`0.35..0.78`): explosive forward step-in lunge + acrobatic Sepak Roll-Spike tilt
+      // 3) Recovery (`0..0.35`): smooth ease back into ready athletic stance!
+      final dir = slot.team == 0 ? 1.0 : -1.0;
+      double lean = 0.0;
+      double lungeX = 0.0;
+      if (slot.swingTimer > 0.78) {
+        final u = (1.0 - slot.swingTimer) / 0.22;
+        lean = -dir * (slot.swingIsPower ? 0.24 : 0.15) * u;
+        lungeX = -dir * 3.0 * u;
+      } else if (slot.swingTimer > 0.35) {
+        final u = (0.78 - slot.swingTimer) / 0.43;
+        final punch = 1.0 - (1.0 - u) * (1.0 - u);
+        if (sport == PlayerSportActivity.sepakTakraw &&
+            slot.swingIsPower &&
+            slot.jumpZ > 4.0) {
+          // Authentic mid-air Sepak Takraw Sunback / Roll-Spike bicycle-kick tilt!
+          lean = -dir * 0.68 * (1.0 - (u - 0.5).abs() * 1.4).clamp(0.0, 1.0);
+          lungeX = dir * 5.0 * punch;
+        } else {
+          lean = dir * (slot.swingIsPower ? 0.26 : 0.16) * punch;
+          lungeX = dir * (slot.swingIsPower ? 6.5 : 4.0) * punch;
+        }
+      } else if (slot.swingTimer > 0.0) {
+        final u = slot.swingTimer / 0.35;
+        lean = dir * (slot.swingIsPower ? 0.20 : 0.12) * u;
+        lungeX = dir * (slot.swingIsPower ? 4.5 : 2.5) * u;
+      }
+
+      final sqY = slot.squashY;
+      final sqX = 1.0 / math.sqrt(sqY.clamp(0.8, 1.25));
+
+      canvas.save();
+      canvas.translate(drawPos.dx + lungeX, drawPos.dy + 4);
+      canvas.rotate(lean);
+      canvas.scale(sqX, sqY);
+      canvas.translate(-drawPos.dx, -(drawPos.dy + 4));
+      canvas.drawImageRect(sheet, src, dst, pixelPaint);
+      // 1-2 frame PixelFX white-gold contact hero rim during Power Smash/Spike release!
+      if (slot.swingIsPower &&
+          slot.swingTimer <= 0.80 &&
+          slot.swingTimer >= 0.66) {
+        canvas.drawRect(
+          Rect.fromCenter(
+            center: Offset(drawPos.dx + dir * 4, drawPos.dy - 20),
+            width: 22,
+            height: 36,
+          ),
+          Paint()
+            ..color = const Color(0x40FFFBEB)
+            ..blendMode = BlendMode.plus,
+        );
+      }
+      canvas.restore();
+    }
+
+    // Crisp racket / paddle / bicycle-kick equipment & speed ribbon
+    LobbySportsCanvasPainter.paintCourtPlayerEquipment(
+      canvas,
+      slot: slot,
+      sport: sport,
+      timeSec: tSec,
+    );
+
+    // Compact team-colored nameplate (role label for 2v2/3v3 clarity!)
+    _drawFloatingNameplate(
+      canvas,
+      anchor: Offset(slot.pos.dx, slot.pos.dy + jumpY - 54),
+      name: slot.nickname,
+      roleTag: slot.roleLabel,
+      isGoldTag: slot.team == 1,
+    );
   }
 
   void _drawPlayer(Canvas canvas, Paint pixelPaint) {

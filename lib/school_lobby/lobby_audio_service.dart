@@ -284,6 +284,51 @@ class LobbyAudioService extends ChangeNotifier {
     );
   }
 
+  /// Crisp Table Tennis ping-pong ball pop (higher pitch for power spin!).
+  void playPingPongHit({bool isPower = false}) {
+    _triggerSfx(
+      isPower ? const [1280.0, 1680.0] : const [980.0],
+      noteDurationMs: isPower ? 38 : 30,
+      playClick: false,
+    );
+  }
+
+  /// Crisp Badminton shuttlecock string twang / jump-smash crack.
+  void playBadmintonHit({bool isPower = false}) {
+    _triggerSfx(
+      isPower ? const [587.33, 1174.66] : const [698.46, 523.25],
+      noteDurationMs: isPower ? 45 : 36,
+      playClick: false,
+    );
+  }
+
+  /// Woven rattan Sepak Takraw sipa kick / roll-spike thump.
+  void playSepakKick({bool isPower = false}) {
+    _triggerSfx(
+      isPower ? const [240.0, 480.0, 740.0] : const [290.0, 410.0],
+      noteDurationMs: isPower ? 48 : 38,
+      playClick: false,
+    );
+  }
+
+  /// Referee whistle for Sports Complex match start / point serve.
+  void playSportsWhistle() {
+    _triggerSfx(
+      const [1480.0, 1567.98, 1480.0],
+      noteDurationMs: 55,
+    );
+  }
+
+  /// Celebratory chord when a team scores a point or wins a casual match!
+  void playSportsScore({bool isMatchWin = false}) {
+    _triggerSfx(
+      isMatchWin
+          ? const [523.25, 659.25, 783.99, 1046.50, 1318.51]
+          : const [587.33, 880.0],
+      noteDurationMs: isMatchWin ? 80 : 60,
+    );
+  }
+
   static const String _kSynthesizerHtml = '''
 <!DOCTYPE html>
 <html>

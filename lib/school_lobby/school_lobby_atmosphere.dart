@@ -473,83 +473,9 @@ class SchoolLobbyAtmospherePainter {
     );
 
     // Subtle inlaid hardwood court crests (non-intrusive architectural floor paint!)
-    _paintCourtInlayTitle(canvas, 'SEPAK TAKRAW', const Offset(400, 180));
-    _paintCourtInlayTitle(canvas, 'BADMINTON', const Offset(400, 544));
-    _paintCourtInlayTitle(canvas, 'TABLE TENNIS', const Offset(950, 346));
-
-    // Animated Balls / Shuttlecocks whenever someone is playing that court!
-    if (activeSports.contains(PlayerSportActivity.sepakTakraw)) {
-      final cycle = (timeSec * 1.15) % 2.0;
-      final forward = cycle < 1.0;
-      final t = forward ? cycle : (2.0 - cycle);
-      final bx = ui.lerpDouble(324, 476, t)!;
-      final arcHeight = math.sin(t * math.pi) * 46.0;
-      final by = 304.0 - arcHeight;
-      // Ground shadow
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(bx, 318), width: 12, height: 5),
-        Paint()..color = Colors.black.withValues(alpha: 0.28),
-      );
-      // Woven rattan takraw ball
-      canvas.drawCircle(
-        Offset(bx, by),
-        5.5,
-        Paint()..color = const Color(0xFFD97706),
-      );
-      canvas.drawCircle(
-        Offset(bx, by),
-        5.5,
-        Paint()
-          ..color = const Color(0xFFFDE68A)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.3,
-      );
-    }
-
-    if (activeSports.contains(PlayerSportActivity.badminton)) {
-      final cycle = (timeSec * 1.45) % 2.0;
-      final forward = cycle < 1.0;
-      final t = forward ? cycle : (2.0 - cycle);
-      final sx = ui.lerpDouble(318, 482, t)!;
-      final arcHeight = math.sin(t * math.pi) * 54.0;
-      final sy = 670.0 - arcHeight;
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(sx, 686), width: 9, height: 4),
-        Paint()..color = Colors.black.withValues(alpha: 0.22),
-      );
-      // Feathered white shuttlecock
-      final dir = forward ? 1.0 : -1.0;
-      canvas.drawCircle(
-        Offset(sx + dir * 2.5, sy),
-        2.8,
-        Paint()..color = const Color(0xFFEF4444),
-      );
-      final featherPath = Path()
-        ..moveTo(sx + dir * 1.5, sy)
-        ..lineTo(sx - dir * 5.5, sy - 3.5)
-        ..lineTo(sx - dir * 5.5, sy + 3.5)
-        ..close();
-      canvas.drawPath(featherPath, Paint()..color = Colors.white);
-    }
-
-    if (activeSports.contains(PlayerSportActivity.tableTennis)) {
-      final cycle = (timeSec * 2.4) % 2.0;
-      final forward = cycle < 1.0;
-      final t = forward ? cycle : (2.0 - cycle);
-      final px = ui.lerpDouble(878, 1022, t)!;
-      final bounce = (math.sin(t * math.pi * 2.0)).abs() * 14.0;
-      final py = 486.0 - bounce;
-      canvas.drawCircle(
-        Offset(px, 496),
-        3.0,
-        Paint()..color = Colors.black.withValues(alpha: 0.24),
-      );
-      canvas.drawCircle(
-        Offset(px, py),
-        3.2,
-        Paint()..color = const Color(0xFFFFEDD5),
-      );
-    }
+    _paintCourtInlayTitle(canvas, 'SEPAK TAKRAW • 3v3', const Offset(400, 180));
+    _paintCourtInlayTitle(canvas, 'BADMINTON • 1v1 / 2v2', const Offset(400, 544));
+    _paintCourtInlayTitle(canvas, 'TABLE TENNIS • 1v1', const Offset(950, 346));
   }
 
   static void _paintCourtInlayTitle(Canvas canvas, String text, Offset center) {

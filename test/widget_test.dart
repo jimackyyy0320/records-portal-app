@@ -26,6 +26,7 @@ import 'package:student_portal_app/school_lobby/lobby_moderation_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_presence_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_radio_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_shop_service.dart';
+import 'package:student_portal_app/school_lobby/lobby_sports_engine.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_atmosphere.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_avatar.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_config.dart';
@@ -4723,6 +4724,157 @@ void main() {
       expect(find.textContaining('Kuya Jun'), findsOneWidget);
       expect(find.textContaining('Pinoy Hotdog'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Virtual School Lobby v3.1: Unity 2.5D P2P Sports (Badminton 1v1/2v2, Table Tennis 1v1, Sepak 3v3), Invites, Court Lock & Zero Furniture Overlaps',
+    (WidgetTester tester) async {
+      final sports = LobbySportsMatchService.instance;
+      sports.resetForTesting();
+      final sentPackets = <Map<String, dynamic>>[];
+      sports.onBroadcastSportsPacket = sentPackets.add;
+
+      // 1. Verify all 4 casual sports modes & exact non-overlapping team formations
+      expect(SportsMatchMode.badminton1v1.teamSize, 1);
+      expect(SportsMatchMode.badminton2v2.teamSize, 2);
+      expect(SportsMatchMode.tableTennis1v1.teamSize, 1);
+      expect(SportsMatchMode.sepakTakraw3v3.teamSize, 3);
+
+      for (final mode in SportsMatchMode.values) {
+        final positions = <Offset>[];
+        for (var team = 0; team < 2; team++) {
+          for (var i = 0; i < mode.teamSize; i++) {
+            final home = sportsSlotHomePosition(
+              mode: mode,
+              team: team,
+              slotIndex: i,
+            );
+            for (final prev in positions) {
+              expect(
+                (home - prev).distance,
+                greaterThanOrEqualTo(42.0),
+                reason: '${mode.label} slots overlapped: $home vs $prev',
+              );
+            }
+            positions.add(home);
+          }
+        }
+        expect(positions.length, mode.maxPlayers);
+      }
+
+      // 2. Host a Sepak Takraw 3v3 match -> verify court is LOCKED to outsiders!
+      final hostMatch = sports.hostMatch(
+        mode: SportsMatchMode.sepakTakraw3v3,
+        hostUserId: '2024-00101',
+        hostNickname: 'Juan_G11',
+        hostLook: const LobbyAvatarLook(isPreset: true, presetName: 'Alex'),
+      );
+      expect(hostMatch, isNotNull);
+      expect(sports.isCourtOccupied(PlayerSportActivity.sepakTakraw), isTrue);
+      expect(
+        sports.isCourtLockedForUser(
+          PlayerSportActivity.sepakTakraw,
+          '2024-00999',
+        ),
+        isTrue,
+      );
+      expect(
+        sports.isCourtLockedForUser(
+          PlayerSportActivity.sepakTakraw,
+          '2024-00101',
+        ),
+        isFalse,
+      );
+      expect(
+        sports.lockedCourtSolidsForUser('2024-00999').length,
+        1,
+      );
+      expect(
+        sports.lockedCourtSolidsForUser('2024-00101'),
+        isEmpty,
+      );
+
+      // 3. P2P Invite to Play -> classmate accepts -> assigned cleanly to Team B!
+      sports.sendInvite(targetUserId: '2024-00202');
+      expect(
+        sentPackets.any((p) => p['type'] == 'sport_invite'),
+        isTrue,
+      );
+      sports.handleIncomingSportsPacket(<String, dynamic>{
+        'type': 'sport_invite_reply',
+        'matchId': hostMatch!.matchId,
+        'mode': SportsMatchMode.sepakTakraw3v3.name,
+        'accepted': true,
+        'userId': '2024-00202',
+        'nickname': 'Maria_G12',
+        'look': 'preset:Amelia',
+      });
+      expect(hostMatch.containsUser('2024-00202'), isTrue);
+      expect(hostMatch.slotForUser('2024-00202')!.team, 1);
+
+      // 4. Start Match (fills remaining 4 slots with Campus Bots -> 6 players total!) & step 2.5D physics!
+      sports.startHostedMatch(fillEmptyWithBots: true);
+      expect(hostMatch.players.every((p) => p.isOccupied), isTrue);
+      expect(hostMatch.players.length, 6);
+      for (var i = 0; i < 60; i++) {
+        sports.tick(0.04, localMoveInput: const Offset(0.5, 0.2));
+      }
+      expect(hostMatch.phase, SportsMatchPhase.playing);
+      expect(hostMatch.ballTrail, isNotEmpty);
+
+      // Trigger local power spike/kick & verify jump elevation + swing animation
+      sports.triggerLocalSwing(isPower: true);
+      expect(sports.localPlayerSlot!.swingTimer, greaterThan(0.5));
+      expect(sports.localPlayerSlot!.jumpVz, greaterThan(100.0));
+
+      // Leave match cleanly releases court lock!
+      sports.leaveCurrentMatch();
+      expect(sports.isCourtOccupied(PlayerSportActivity.sepakTakraw), isFalse);
+
+      // 5. Simulate another group occupying Badminton -> verify modal disables Badminton cards & lets student pick Table Tennis 1v1!
+      sports.handleIncomingSportsPacket(<String, dynamic>{
+        'type': 'sport_match_state',
+        'matchId': 'remote_badm_1',
+        'mode': SportsMatchMode.badminton2v2.name,
+        'hostId': '2024-00777',
+        'hostName': 'KuyaRico',
+        'phase': SportsMatchPhase.playing.name,
+        'sA': 3,
+        'sB': 2,
+        'pl': const [],
+      });
+      expect(
+        sports.isCourtLockedForUser(PlayerSportActivity.badminton, '2024-00101'),
+        isTrue,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showSportsMatchSetupModal(
+                  context: ctx,
+                  localUserId: '2024-00101',
+                  localNickname: 'Juan_G11',
+                  localLook: const LobbyAvatarLook(),
+                ),
+                child: const Text('Open Sports Setup'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Sports Setup'));
+      await tester.pumpAndSettle();
+      expect(find.text('Badminton (1v1)'), findsOneWidget);
+      expect(find.text('Badminton (2v2)'), findsOneWidget);
+      expect(find.text('Table Tennis (1v1)'), findsOneWidget);
+      expect(find.text('Sepak Takraw (3v3)'), findsOneWidget);
+      expect(find.text('🔒 IN USE'), findsNWidgets(2)); // Both Badminton 1v1 & 2v2 locked!
+      expect(tester.takeException(), isNull);
+      sports.resetForTesting();
     },
   );
 }

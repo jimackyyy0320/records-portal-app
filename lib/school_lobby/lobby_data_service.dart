@@ -2385,6 +2385,14 @@ class LobbyDataService extends ChangeNotifier {
     await AccountSaveSyncService.instance.hydrateFromGoogleSheets(session);
   }
 
+  /// Awards casual Sportsmanship XP for completing a P2P Sports Complex match!
+  Future<void> awardSportsMatchXp({required int xp}) async {
+    if (xp <= 0) return;
+    _progress = _progress.copyWith(xp: _progress.xp + xp);
+    await _saveProgress();
+    notifyListeners();
+  }
+
   /// Phase 4: All Subject Chests start completely empty (`reviewers: const []`)
   /// so the Teacher has 100% control over adding Reviewer Links for each subject!
   /// Default split: Grade 11 (`PKLP TERM 2`, `UCSP`, `PHILO`) & Grade 12 (`PPG`, `PGP`).

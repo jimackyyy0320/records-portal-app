@@ -14,7 +14,9 @@ import 'lobby_audio_service.dart';
 import 'lobby_data_service.dart';
 import 'lobby_moderation_service.dart';
 import 'lobby_presence_service.dart';
+import 'lobby_sports_engine.dart';
 import 'school_lobby_atmosphere.dart';
+import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
 
 /// Opens the Anime Receptionist / Quest Counter Modal (Feature 1).
@@ -5707,5 +5709,641 @@ class _OnlinePlayersDirectorySheetState
     );
   }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  SPORTS COMPLEX CASUAL P2P MATCH SETUP & INVITE MODAL
+//  (Badminton 1v1/2v2, Table Tennis 1v1, Sepak Takraw 3v3 + Court Lock)
+// ═══════════════════════════════════════════════════════════════════════════
+
+Future<void> showSportsMatchSetupModal({
+  required BuildContext context,
+  required String localUserId,
+  required String localNickname,
+  required LobbyAvatarLook localLook,
+  PlayerSportActivity? initialSport,
+}) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => _SportsMatchSetupSheet(
+      localUserId: localUserId,
+      localNickname: localNickname,
+      localLook: localLook,
+      initialSport: initialSport,
+    ),
+  );
+}
+
+class _SportsMatchSetupSheet extends StatefulWidget {
+  final String localUserId;
+  final String localNickname;
+  final LobbyAvatarLook localLook;
+  final PlayerSportActivity? initialSport;
+
+  const _SportsMatchSetupSheet({
+    required this.localUserId,
+    required this.localNickname,
+    required this.localLook,
+    this.initialSport,
+  });
+
+  @override
+  State<_SportsMatchSetupSheet> createState() => _SportsMatchSetupSheetState();
+}
+
+class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
+  late SportsMatchMode _selectedMode;
+  final Set<String> _sentInviteKeys = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    switch (widget.initialSport) {
+      case PlayerSportActivity.sepakTakraw:
+        _selectedMode = SportsMatchMode.sepakTakraw3v3;
+        break;
+      case PlayerSportActivity.tableTennis:
+        _selectedMode = SportsMatchMode.tableTennis1v1;
+        break;
+      case PlayerSportActivity.badminton:
+      case PlayerSportActivity.none:
+      case null:
+        _selectedMode = SportsMatchMode.badminton1v1;
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        LobbySportsMatchService.instance,
+        LobbyPresenceService.instance,
+      ]),
+      builder: (context, _) {
+        final sports = LobbySportsMatchService.instance;
+        final activeMatch = sports.localActiveMatch;
+        final isHost = sports.isLocalHost;
+        final complexPeers = LobbyPresenceService.instance
+            .playersForRoom(LobbyRoomId.sportsComplex);
+        final otherPeers = LobbyPresenceService.instance.allRemotePlayers
+            .where((p) => p.room != LobbyRoomId.sportsComplex)
+            .toList();
+
+        return Container(
+          key: const ValueKey('sports_match_setup_sheet'),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.88,
+          ),
+          margin: const EdgeInsets.fromLTRB(12, 20, 12, 14),
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F172A),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: const Color(0xFF38BDF8).withValues(alpha: 0.78),
+              width: 1.6,
+            ),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      activeMatch?.mode.emoji ?? _selectedMode.emoji,
+                      style: const TextStyle(fontSize: 24),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            activeMatch != null
+                                ? '${activeMatch.mode.label} Lobby'
+                                : 'Sports Complex • Casual P2P Play',
+                            style: GoogleFonts.outfit(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            activeMatch != null
+                                ? 'Invite classmates to join your court, or start now with Campus Bots!'
+                                : 'Pick a sport & format — occupied courts stay locked automatically.',
+                            style: GoogleFonts.inter(
+                              color: Colors.white70,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close_rounded,
+                          color: Colors.white70),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                if (activeMatch == null) ...[
+                  // Mode Selection Cards (Badminton 1v1, Badminton 2v2, Table Tennis 1v1, Sepak Takraw 3v3)
+                  LayoutBuilder(
+                    builder: (lbCtx, box) {
+                      final cardW = (box.maxWidth - 8) / 2;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: SportsMatchMode.values.map((mode) {
+                          final locked = sports.isCourtLockedForUser(
+                            mode.sport,
+                            widget.localUserId,
+                          );
+                          final selected = _selectedMode == mode;
+                          final accent = mode.sport ==
+                                  PlayerSportActivity.badminton
+                              ? const Color(0xFF10B981)
+                              : (mode.sport == PlayerSportActivity.sepakTakraw
+                                  ? const Color(0xFFF59E0B)
+                                  : const Color(0xFF38BDF8));
+                          return InkWell(
+                            onTap: locked
+                                ? null
+                                : () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _selectedMode = mode);
+                                  },
+                            borderRadius: BorderRadius.circular(14),
+                            child: Opacity(
+                              opacity: locked ? 0.52 : 1.0,
+                              child: Container(
+                                width: cardW,
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: selected && !locked
+                                      ? accent.withValues(alpha: 0.22)
+                                      : const Color(0xFF1E293B),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: locked
+                                        ? const Color(0xFFEF4444)
+                                        : (selected ? accent : Colors.white12),
+                                    width: selected ? 1.8 : 1.0,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(mode.emoji,
+                                            style:
+                                                const TextStyle(fontSize: 18)),
+                                        const Spacer(),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: locked
+                                                ? const Color(0xFF991B1B)
+                                                : accent.withValues(
+                                                    alpha: 0.24),
+                                            borderRadius:
+                                                BorderRadius.circular(99),
+                                          ),
+                                          child: Text(
+                                            locked
+                                                ? '🔒 IN USE'
+                                                : mode.formatBadge,
+                                            style: GoogleFonts.outfit(
+                                              color: locked
+                                                  ? const Color(0xFFFECACA)
+                                                  : Colors.white,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      mode.label,
+                                      style: GoogleFonts.outfit(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    Text(
+                                      locked
+                                          ? 'Court busy — watch from bench'
+                                          : '${mode.maxPlayers} players • First to ${mode.winScore}',
+                                      style: GoogleFonts.inter(
+                                        color: Colors.white60,
+                                        fontSize: 10.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      key: const ValueKey('sports_host_court_button'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF10B981),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: sports.isCourtLockedForUser(
+                        _selectedMode.sport,
+                        widget.localUserId,
+                      )
+                          ? null
+                          : () {
+                              HapticFeedback.mediumImpact();
+                              sports.hostMatch(
+                                mode: _selectedMode,
+                                hostUserId: widget.localUserId,
+                                hostNickname: widget.localNickname,
+                                hostLook: widget.localLook,
+                              );
+                            },
+                      icon: const Icon(Icons.sports_rounded, size: 19),
+                      label: Text(
+                        'Reserve Court & Invite Classmates (${_selectedMode.label})',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  // ACTIVE LOBBY ROSTER (Team A vs Team B)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SportsTeamRosterCard(
+                          title: 'TEAM A (BLUE)',
+                          accent: const Color(0xFF38BDF8),
+                          slots: activeMatch.players
+                              .where((p) => p.team == 0)
+                              .toList(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _SportsTeamRosterCard(
+                          title: 'TEAM B (GOLD)',
+                          accent: const Color(0xFFFACC15),
+                          slots: activeMatch.players
+                              .where((p) => p.team == 1)
+                              .toList(),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // INVITE ONLINE CLASSMATES PANEL
+                  if (isHost) ...[
+                    Row(
+                      children: [
+                        Text(
+                          'INVITE ONLINE CLASSMATES',
+                          style: GoogleFonts.outfit(
+                            color: const Color(0xFF94A3B8),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFFFACC15),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                          ),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            sports.sendInvite(targetUserId: null);
+                            setState(() => _sentInviteKeys.add('ALL'));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '📣 Sent open ${activeMatch.mode.label} invite to everyone in the Sports Complex!',
+                                ),
+                                behavior: SnackBarBehavior.floating,
+                                duration: const Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.campaign_rounded, size: 16),
+                          label: Text(
+                            _sentInviteKeys.contains('ALL')
+                                ? 'Invited Room ✓'
+                                : 'Invite All Here',
+                            style: GoogleFonts.outfit(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (complexPeers.isEmpty && otherPeers.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white10),
+                        ),
+                        child: Text(
+                          'No other classmates online right now — tap Start Match below to play immediately with Campus Bots!',
+                          style: GoogleFonts.inter(
+                            color: Colors.white60,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      )
+                    else
+                      Column(
+                        children: [...complexPeers, ...otherPeers]
+                            .take(6)
+                            .map((rp) {
+                          final alreadyIn = activeMatch.containsUser(rp.userId);
+                          final invited = _sentInviteKeys.contains(rp.userId);
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.white12),
+                            ),
+                            child: Row(
+                              children: [
+                                Text(rp.room.iconEmoji,
+                                    style: const TextStyle(fontSize: 15)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        rp.nickname,
+                                        style: GoogleFonts.outfit(
+                                          color: Colors.white,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        rp.room == LobbyRoomId.sportsComplex
+                                            ? '🟢 In Sports Complex'
+                                            : 'In ${rp.room.shortLabel}',
+                                        style: GoogleFonts.inter(
+                                          color: Colors.white60,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: alreadyIn
+                                        ? const Color(0xFF065F46)
+                                        : (invited
+                                            ? const Color(0xFF334155)
+                                            : const Color(0xFF0284C7)),
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 11, vertical: 6),
+                                    minimumSize: Size.zero,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                  ),
+                                  onPressed: alreadyIn
+                                      ? null
+                                      : () {
+                                          HapticFeedback.selectionClick();
+                                          sports.sendInvite(
+                                              targetUserId: rp.userId);
+                                          setState(() =>
+                                              _sentInviteKeys.add(rp.userId));
+                                        },
+                                  child: Text(
+                                    alreadyIn
+                                        ? 'Joined ✓'
+                                        : (invited ? 'Sent ✓' : 'Invite'),
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFFFCA5A5),
+                              side: const BorderSide(color: Color(0xFFEF4444)),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: () {
+                              sports.leaveCurrentMatch();
+                              Navigator.of(context).pop();
+                            },
+                            child: Text(
+                              'Cancel',
+                              style: GoogleFonts.outfit(
+                                  fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton.icon(
+                            key: const ValueKey('sports_start_match_button'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFACC15),
+                              foregroundColor: Colors.black,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: () {
+                              HapticFeedback.heavyImpact();
+                              sports.startHostedMatch(fillEmptyWithBots: true);
+                              Navigator.of(context).pop();
+                            },
+                            icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                            label: Text(
+                              activeMatch.openSlotCount > 0
+                                  ? 'Start (Fill ${activeMatch.openSlotCount} Bot${activeMatch.openSlotCount > 1 ? 's' : ''})'
+                                  : 'Start Match!',
+                              style: GoogleFonts.outfit(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ] else ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'Waiting for ${activeMatch.hostNickname} to start the match...',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(
+                          color: const Color(0xFFFEF08A),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFFCA5A5),
+                          side: const BorderSide(color: Color(0xFFEF4444)),
+                        ),
+                        onPressed: () {
+                          sports.leaveCurrentMatch();
+                          Navigator.of(context).pop();
+                        },
+                        child: const Text('Leave Court Lobby'),
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SportsTeamRosterCard extends StatelessWidget {
+  final String title;
+  final Color accent;
+  final List<SportsPlayerSlot> slots;
+
+  const _SportsTeamRosterCard({
+    required this.title,
+    required this.accent,
+    required this.slots,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.55)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: GoogleFonts.outfit(
+              color: accent,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ...slots.map(
+            (s) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    s.isOccupied
+                        ? (s.isBot
+                            ? Icons.smart_toy_rounded
+                            : Icons.person_rounded)
+                        : Icons.person_outline_rounded,
+                    color: s.isOccupied ? Colors.white : Colors.white38,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      s.isOccupied ? s.nickname : 'Open (${s.roleLabel})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        color: s.isOccupied ? Colors.white : Colors.white54,
+                        fontSize: 11,
+                        fontWeight:
+                            s.isOccupied ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 
 
