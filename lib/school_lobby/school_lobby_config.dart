@@ -918,6 +918,10 @@ Offset smallChestPositionFor2HourWindow(String smallChestId, {int? nowMs}) {
 /// - Grade 11 Subject Reviewer Chests inside `LobbyRoomId.classroom`
 /// - Grade 12 Subject Reviewer Chests inside `LobbyRoomId.grade12Classroom`
 /// - Rest spots (benches, sofas, dining chairs, and 16 Grade 11 / 16 Grade 12 claimable desks)
+List<InteractiveZone> staticZonesForRoom(LobbyRoomId room) {
+  return INTERACTIVE_ZONES.where((z) => z.room == room).toList();
+}
+
 List<InteractiveZone> buildActiveInteractiveZones(
   List<SubjectChest> subjectChests, {
   LobbyRoomId room = LobbyRoomId.mainLobby,

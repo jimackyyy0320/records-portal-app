@@ -4648,14 +4648,14 @@ void main() {
       final noon = CampusDaylightState.resolve(now: DateTime(2026, 11, 29, 12, 30));
       final sunset = CampusDaylightState.resolve(now: DateTime(2026, 11, 29, 17, 35));
       final night = CampusDaylightState.resolve(now: DateTime(2026, 11, 29, 21, 0));
-      expect(dawn.phase, CampusDaylightPhase.dawn);
-      expect(noon.phase, CampusDaylightPhase.day);
-      expect(noon.darkness, 0.0);
-      expect(sunset.phase, CampusDaylightPhase.sunset);
-      expect(sunset.darkness, greaterThan(0.15));
-      expect(night.phase, CampusDaylightPhase.night);
+      expect(dawn.periodLabel, 'Dawn');
+      expect(noon.periodLabel, 'Daytime');
+      expect(noon.nightFactor, 0.0);
+      expect(sunset.periodLabel, 'Sunset');
+      expect(sunset.goldenHourFactor, greaterThan(0.15));
+      expect(night.periodLabel, 'Nighttime');
       expect(night.isNight, isTrue);
-      expect(night.darkness, greaterThanOrEqualTo(0.55));
+      expect(night.nightFactor, greaterThanOrEqualTo(0.85));
       expect(
         CampusDaylightState.resolve(mode: CampusDaylightMode.forceDay).isNight,
         isFalse,

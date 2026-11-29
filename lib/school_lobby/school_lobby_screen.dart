@@ -725,8 +725,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     var daylightPhaseChanged = false;
     if (_frameCounter % 1800 == 0) {
       final nextLight = CampusDaylightState.resolve(mode: _daylightMode);
-      if (nextLight.phase != _daylightState.phase ||
-          (nextLight.darkness - _daylightState.darkness).abs() > 0.02) {
+      if (nextLight.periodLabel != _daylightState.periodLabel ||
+          (nextLight.nightFactor - _daylightState.nightFactor).abs() > 0.02) {
         _daylightState = nextLight;
         daylightPhaseChanged = true;
       }
@@ -875,7 +875,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       facing: _playerFacing,
       isWalking: _playerIsWalking,
       restState: _playerRestState,
-      sportActivityId: _playerSportActivity.id,
+      sportActivityId:
+          _playerSportActivity.isPlaying ? _playerSportActivity.name : '',
       sportCourtSide: _playerSportSide,
       activeTreatId: service.progress.activeTreatId,
       thoughtText: _playerThoughtText,
@@ -1262,7 +1263,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
           _playerRestState = PlayerRestState.none;
           _activePath = const [];
           _playerIsWalking = false;
-          _playerPos = spot.position;
+          _playerPos = spot.playerPos;
           _playerFacing = spot.facing;
           _playerSportActivity = spot.sport;
           _playerSportSide = spot.side;
@@ -1273,7 +1274,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
           facing: _playerFacing,
           isWalking: false,
           restState: PlayerRestState.none,
-          sportActivityId: spot.sport.id,
+          sportActivityId: spot.sport.name,
           sportCourtSide: spot.side,
           forceImmediateBroadcast: true,
         );
@@ -2019,12 +2020,12 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                       children: [
                         Row(
                           children: [
-                            Text(_daylightState.emoji,
+                            Text(_daylightState.periodEmoji,
                                 style: const TextStyle(fontSize: 16)),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Campus Lighting • ${_daylightState.label}',
+                                'Campus Lighting • ${_daylightState.periodLabel}',
                                 style: GoogleFonts.outfit(
                                   color: Colors.white,
                                   fontSize: 12.5,
@@ -2557,7 +2558,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                                       ),
                                                       const SizedBox(width: 5),
                                                       Text(
-                                                        '${_daylightState.emoji} 🟢$totalOnline',
+                                                        '${_daylightState.periodEmoji} 🟢$totalOnline',
                                                         style:
                                                             GoogleFonts.inter(
                                                           color: Colors.white70,
@@ -3147,7 +3148,7 @@ class _MiniMapRadarPainter extends CustomPainter {
     // Draw Grade 11 / Grade 12 Subject Chests inside their respective classrooms
     if (currentRoom.isClassroom) {
       final gradeChests = LobbyDataService.instance
-          .subjectChestsForGrade(currentRoom.classroomGradeLevel ?? 11);
+          .subjectChestsForGrade(currentRoom.classroomGradeLevel);
       for (var i = 0; i < gradeChests.length; i++) {
         final pt = toMap(subjectChestPosition(i));
         canvas.drawCircle(

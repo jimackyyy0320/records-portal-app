@@ -427,7 +427,7 @@ class SubjectChest {
       gradeLevel: LobbyDataService.inferSubjectGradeLevel(
         subjCode,
         title,
-        explicitGrade: explicitGrade,
+        explicitGrade,
       ),
       reviewers: revs,
     );
