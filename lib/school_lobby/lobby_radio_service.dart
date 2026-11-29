@@ -70,7 +70,7 @@ class LobbyRadioService extends ChangeNotifier {
       location: 'Metro Manila, Philippines • Radio Garden',
       genre: 'Pinoy Pop, Indie & Acoustic Ballads',
       emoji: '🇵🇭',
-      radioGardenUrl: 'https://radio.garden/visit/manila/segments',
+      radioGardenUrl: 'https://radio.garden/search',
       streamUrl: 'https://ice2.somafm.com/lush-128-mp3',
       fallbackStreamUrls: <String>[
         'https://ice4.somafm.com/lush-128-mp3',
@@ -84,7 +84,7 @@ class LobbyRadioService extends ChangeNotifier {
       location: 'Cebu City, Philippines • Radio Garden',
       genre: 'Vispop, Bisrock & Student Requests',
       emoji: '🌴',
-      radioGardenUrl: 'https://radio.garden/visit/cebu-city/segments',
+      radioGardenUrl: 'https://radio.garden/search',
       streamUrl: 'https://ice2.somafm.com/indiepop-128-mp3',
       fallbackStreamUrls: <String>[
         'https://ice4.somafm.com/indiepop-128-mp3',
@@ -98,7 +98,7 @@ class LobbyRadioService extends ChangeNotifier {
       location: 'London / Vienna • Radio Garden',
       genre: 'Instrumental Piano & Strings for Reading',
       emoji: '🎻',
-      radioGardenUrl: 'https://radio.garden/visit/vienna/segments',
+      radioGardenUrl: 'https://radio.garden/search',
       streamUrl: 'https://ice2.somafm.com/dronezone-128-mp3',
       fallbackStreamUrls: <String>[
         'https://ice4.somafm.com/dronezone-128-mp3',
@@ -112,7 +112,7 @@ class LobbyRadioService extends ChangeNotifier {
       location: 'Paris / Tokyo Café • Radio Garden',
       genre: 'Smooth Coffeehouse Jazz & Bossa Nova',
       emoji: '☕',
-      radioGardenUrl: 'https://radio.garden/visit/paris/segments',
+      radioGardenUrl: 'https://radio.garden/search',
       streamUrl: 'https://ice2.somafm.com/secretagent-128-mp3',
       fallbackStreamUrls: <String>[
         'https://ice4.somafm.com/secretagent-128-mp3',
@@ -126,7 +126,7 @@ class LobbyRadioService extends ChangeNotifier {
       location: 'Tokyo, Japan • Radio Garden',
       genre: 'Anime OSTs, Synthwave & J-Pop',
       emoji: '🌸',
-      radioGardenUrl: 'https://radio.garden/visit/tokyo/segments',
+      radioGardenUrl: 'https://radio.garden/visit/tokyo/pTJbQ1aM',
       streamUrl: 'https://radio.plaza.one/mp3',
       fallbackStreamUrls: <String>[
         'https://ice2.somafm.com/defcon-128-mp3',
@@ -236,7 +236,7 @@ class LobbyRadioService extends ChangeNotifier {
     _lastChangedBy = changedBy.trim().isEmpty ? 'Student DJ' : changedBy.trim();
 
     if (_isListeningLocally && !_isRunningInTest) {
-      _syncAudioStreamWebView();
+      unawaited(_syncAudioStreamWebView());
     }
 
     notifyListeners();
@@ -287,16 +287,16 @@ class LobbyRadioService extends ChangeNotifier {
     if (_isListeningLocally == listen) return;
     _isListeningLocally = listen;
     if (!_isRunningInTest) {
-      _syncAudioStreamWebView();
+      unawaited(_syncAudioStreamWebView());
     }
     notifyListeners();
   }
 
-  void _syncAudioStreamWebView() {
+  Future<void> _syncAudioStreamWebView() async {
     try {
       final station = activeStation;
       if (!_isListeningLocally) {
-        _deviceBridge
+        await _deviceBridge
             .invokeMethod<bool>('stopRadioStream')
             .catchError((_) => false);
         _streamWebViewController?.loadHtmlString('<html><body></body></html>');
@@ -304,7 +304,7 @@ class LobbyRadioService extends ChangeNotifier {
       }
 
       // 1. Primary native Android MediaPlayer stream (works in background across all rooms!)
-      _deviceBridge
+      final nativeStarted = await _deviceBridge
           .invokeMethod<bool>('setRadioStream', <String, dynamic>{
             'url': station.streamUrl,
             'fallbackUrls': station.fallbackStreamUrls,
@@ -312,7 +312,13 @@ class LobbyRadioService extends ChangeNotifier {
           })
           .catchError((_) => false);
 
-      // 2. Keep WebView fallback ready if running on non-Android webview host
+      // Avoid double-streaming if native Android MediaPlayer succeeded!
+      if (nativeStarted == true) {
+        _streamWebViewController?.loadHtmlString('<html><body></body></html>');
+        return;
+      }
+
+      // 2. WebView fallback only when native Android bridge is unavailable
       _streamWebViewController ??= WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted);
       final html = '''
@@ -328,7 +334,7 @@ class LobbyRadioService extends ChangeNotifier {
 </body>
 </html>
 ''';
-      _streamWebViewController!.loadHtmlString(html);
+      await _streamWebViewController!.loadHtmlString(html);
     } catch (_) {}
   }
 }

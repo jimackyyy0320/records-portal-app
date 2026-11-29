@@ -14,6 +14,7 @@ import 'lobby_audio_service.dart';
 import 'lobby_data_service.dart';
 import 'lobby_moderation_service.dart';
 import 'lobby_presence_service.dart';
+import 'school_lobby_atmosphere.dart';
 import 'school_lobby_config.dart';
 
 /// Opens the Anime Receptionist / Quest Counter Modal (Feature 1).
@@ -954,12 +955,16 @@ class _QuestCounterModalSheet extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              Text(
-                                'Aiko • Quest Counter',
-                                style: GoogleFonts.outfit(
-                                  color: const Color(0xFFFACC15),
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 16,
+                              Flexible(
+                                child: Text(
+                                  'Aiko • Quest Counter',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.outfit(
+                                    color: const Color(0xFFFACC15),
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 16,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -5133,132 +5138,217 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-Future<String?> showCanteenVendingModal({
+/// Opens the interactive Park Street Vendor (`hotdog` or `palamig`) or Cafeteria Food Counter modal.
+/// Purchasing spends `5–15 XP` (free for Faculty; never lowers student Level) and equips the
+/// visible held food/drink prop onto the avatar for 15 minutes!
+Future<CampusTreatItem?> showCampusTreatVendorModal({
   required BuildContext context,
+  required String vendorKind, // 'hotdog' | 'palamig' | 'cafeteria'
+  required bool isFaculty,
 }) async {
-  const items = <Map<String, String>>[
-    {'emoji': '🧋', 'name': 'Iced Wintermelon Milktea', 'tag': 'Chilled Drink'},
-    {'emoji': '🥤', 'name': 'Fresh Calamansi Cooler', 'tag': 'Brain Booster'},
-    {'emoji': '☕', 'name': 'Iced Caramel Macchiato', 'tag': 'Study Fuel'},
-    {'emoji': '🍫', 'name': 'Crispy Choco Wafer Bar', 'tag': 'Sweet Snack'},
-    {'emoji': '🥟', 'name': 'Steamed Siomai Cup (4pcs)', 'tag': 'Canteen Favorite'},
-    {'emoji': '🥪', 'name': 'Toasted Clubhouse Sandwich', 'tag': 'Heavy Merienda'},
-  ];
+  final items = campusTreatsForVendor(vendorKind);
+  final headerEmoji = vendorKind == 'hotdog'
+      ? '🌭'
+      : (vendorKind == 'palamig' ? '🧋' : '🍱');
+  final headerTitle = vendorKind == 'hotdog'
+      ? 'Kuya Jun • Pinoy Hotdog Cart'
+      : (vendorKind == 'palamig'
+          ? 'Ate Lorna • Samalamig & Palamig Cart'
+          : 'Chef Marco • Cafeteria Food Counter');
+  final headerSubtitle = vendorKind == 'hotdog'
+      ? 'Freshly grilled park street snacks — held right in your hand!'
+      : (vendorKind == 'palamig'
+          ? 'Ice-cold Filipino street coolers to sip by the Park fountain!'
+          : 'Hot campus meals, snacks & chilled drinks for the dining hall!');
+  final accent = vendorKind == 'hotdog'
+      ? const Color(0xFFEF4444)
+      : (vendorKind == 'palamig'
+          ? const Color(0xFF0EA5E9)
+          : const Color(0xFFF97316));
 
-  return showModalBottomSheet<String>(
+  return showModalBottomSheet<CampusTreatItem>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(ctx).size.height * 0.86,
-      ),
-      child: SingleChildScrollView(
-        child: Container(
-          margin: const EdgeInsets.all(14),
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0F172A),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFFFB923C), width: 1.8),
+    builder: (ctx) => AnimatedBuilder(
+      animation: LobbyDataService.instance,
+      builder: (innerCtx, _) {
+        final availXp = LobbyDataService.instance.progress.availableXp;
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(innerCtx).size.height * 0.86,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+          child: SingleChildScrollView(
+            child: Container(
+              margin: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xFF161B26),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: accent, width: 1.8),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('🥤', style: TextStyle(fontSize: 26)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'SHS Canteen Vending & Merienda Bar',
+                  Row(
+                    children: [
+                      Text(headerEmoji, style: const TextStyle(fontSize: 26)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              headerTitle,
+                              style: GoogleFonts.outfit(
+                                color: Colors.white,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              headerSubtitle,
+                              style: GoogleFonts.inter(
+                                color: Colors.white70,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          isFaculty ? 'FACULTY FREE' : '$availXp XP',
                           style: GoogleFonts.outfit(
-                            color: Colors.white,
-                            fontSize: 17,
+                            color: const Color(0xFF34D399),
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Text(
-                          'Pick a drink or snack to enjoy at the Canteen tables!',
-                          style: GoogleFonts.inter(
-                            color: Colors.white70,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(innerCtx).pop(),
+                        icon: const Icon(Icons.close_rounded,
+                            color: Colors.white70),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (lbCtx, box) {
+                      final cardW = (box.maxWidth - 8) / 2;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: items.map((item) {
+                          final cost = isFaculty ? 0 : item.xpCost;
+                          final canAfford = availXp >= cost;
+                          return InkWell(
+                            onTap: () async {
+                              if (!canAfford) {
+                                LobbyAudioService.instance.playQuizWrong();
+                                ScaffoldMessenger.of(innerCtx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Need $cost XP for ${item.name} (You have $availXp XP).',
+                                    ),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                                return;
+                              }
+                              final ok = await LobbyDataService.instance
+                                  .purchaseCampusTreat(
+                                treatId: item.id,
+                                xpCost: cost,
+                              );
+                              if (ok && innerCtx.mounted) {
+                                LobbyAudioService.instance.playShopPurchase();
+                                Navigator.of(innerCtx).pop(item);
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              width: cardW,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1E293B),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: canAfford
+                                      ? accent.withValues(alpha: 0.55)
+                                      : Colors.white12,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(item.emoji,
+                                      style: const TextStyle(fontSize: 22)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.outfit(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        Text(
+                                          cost == 0 ? 'FREE' : '$cost XP',
+                                          style: GoogleFonts.inter(
+                                            color: canAfford
+                                                ? const Color(0xFFFDE047)
+                                                : const Color(0xFFF87171),
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      );
+                    },
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: items.map((item) {
-                  final emoji = item['emoji']!;
-                  final name = item['name']!;
-                  final tag = item['tag']!;
-                  return InkWell(
-                    onTap: () =>
-                        Navigator.of(ctx).pop('$emoji Enjoying $name! 😋'),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      width: (MediaQuery.of(ctx).size.width - 72) / 2,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1E293B),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                            color: const Color(0xFFFB923C).withOpacity(0.45)),
-                      ),
-                      child: Row(
-                        children: [
-                          Text(emoji, style: const TextStyle(fontSize: 22)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.outfit(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  tag,
-                                  style: GoogleFonts.inter(
-                                    color: const Color(0xFFFDBA74),
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
+}
+
+Future<String?> showCanteenVendingModal({
+  required BuildContext context,
+  bool isFaculty = false,
+}) async {
+  final bought = await showCampusTreatVendorModal(
+    context: context,
+    vendorKind: 'cafeteria',
+    isFaculty: isFaculty,
+  );
+  if (bought == null) return null;
+  return '${bought.emoji} Enjoying ${bought.name}!';
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -5372,7 +5462,7 @@ class _OnlinePlayersDirectorySheetState
                           ),
                         ),
                         Text(
-                          'See real classmates & teachers across all 5 rooms and walk up to them!',
+                          'See real classmates & teachers across all 9 campus rooms and walk up to them!',
                           style: GoogleFonts.inter(
                             color: Colors.white70,
                             fontSize: 11.5,
@@ -5534,27 +5624,50 @@ class _OnlinePlayersDirectorySheetState
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: sameRoom
-                                        ? const Color(0xFF10B981)
-                                        : const Color(0xFF0284C7),
-                                    foregroundColor: Colors.white,
+                                if (sameRoom)
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF10B981),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 8),
+                                    ),
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      widget.onJoinAndGuideToPlayer(rp);
+                                    },
+                                    child: const Text(
+                                      'Walk To ➔',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 8),
-                                  ),
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    widget.onJoinAndGuideToPlayer(rp);
-                                  },
-                                  child: Text(
-                                    sameRoom ? 'Walk To ➔' : 'Join Room 🚪',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
+                                      horizontal: 9,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Color(rp.room.accentColor)
+                                          .withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: Color(rp.room.accentColor)
+                                            .withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      rp.room.shortLabel,
+                                      style: GoogleFonts.outfit(
+                                        color: Colors.white,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
                           );

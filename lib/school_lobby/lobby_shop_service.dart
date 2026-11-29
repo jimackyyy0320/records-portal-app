@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'lobby_audio_service.dart';
 import 'lobby_data_service.dart';
+import 'lobby_presence_service.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
 import 'spritecast_engine.dart';
@@ -721,12 +722,25 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
           _equippedTableDecor = nextDecor;
           _previewTableDecor = nextDecor;
         });
-        await LobbyDataService.instance.updateTableDecor(nextDecor);
+        await LobbyDataService.instance.updateTableDecor(
+          nextDecor,
+          ownerNickname: widget.studentName,
+        );
+        LobbyPresenceService.instance.broadcastDeskOrDecorUpdate();
       } else {
+        final nextLook = shop.applyItemToLook(_equippedLook, item);
         setState(() {
-          _equippedLook = shop.applyItemToLook(_equippedLook, item);
-          _previewLook = _equippedLook;
+          _equippedLook = nextLook;
+          _previewLook = nextLook;
         });
+        if (widget.studentId.trim().isNotEmpty &&
+            widget.studentId != 'local_player') {
+          await AvatarSpriteCache.instance.saveLook(widget.studentId, nextLook);
+        }
+        LobbyPresenceService.instance.updateLocalPlayerState(
+          look: nextLook,
+          forceImmediateBroadcast: true,
+        );
       }
       return;
     }
@@ -739,7 +753,7 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '🔒 Need ${item.xpCost} XP to unlock "${item.label}" (You have $availableXp Available XP). Answer AI Subject Mentor questions or complete Quests to earn XP!',
+            'Need ${item.xpCost} XP to unlock "${item.label}" (You have $availableXp Available XP). Complete Quests or Faculty Exams to earn XP!',
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -762,18 +776,31 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
           _equippedTableDecor = nextDecor;
           _previewTableDecor = nextDecor;
         });
-        await LobbyDataService.instance.updateTableDecor(nextDecor);
+        await LobbyDataService.instance.updateTableDecor(
+          nextDecor,
+          ownerNickname: widget.studentName,
+        );
+        LobbyPresenceService.instance.broadcastDeskOrDecorUpdate();
       } else {
+        final nextLook = shop.applyItemToLook(_equippedLook, item);
         setState(() {
-          _equippedLook = shop.applyItemToLook(_equippedLook, item);
-          _previewLook = _equippedLook;
+          _equippedLook = nextLook;
+          _previewLook = nextLook;
         });
+        if (widget.studentId.trim().isNotEmpty &&
+            widget.studentId != 'local_player') {
+          await AvatarSpriteCache.instance.saveLook(widget.studentId, nextLook);
+        }
+        LobbyPresenceService.instance.updateLocalPlayerState(
+          look: nextLook,
+          forceImmediateBroadcast: true,
+        );
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '🛍️ Unlocked & Equipped "${item.label}" for ${item.xpCost} XP!',
+            'Unlocked & Equipped "${item.label}" for ${item.xpCost} XP!',
           ),
           backgroundColor: const Color(0xFF065F46),
           behavior: SnackBarBehavior.floating,
@@ -987,24 +1014,55 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
                     itemBuilder: (ctx, i) {
                       final g = kClassroomDeskGeometries[i];
                       final selected = g.spotId == activeDeskId;
+                      final claimed =
+                          LobbyDataService.instance.claimedDesksBySpotId[g.spotId];
+                      final takenByOther = claimed != null &&
+                          claimed.userId.isNotEmpty &&
+                          claimed.userId != widget.studentId;
                       return ChoiceChip(
-                        label: Text('Desk #${g.deskNumber}'),
+                        label: Text(
+                          takenByOther ? '${g.shortLabel} (Taken)' : g.shortLabel,
+                        ),
                         selected: selected,
                         visualDensity: VisualDensity.compact,
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         selectedColor: const Color(0xFFFACC15),
-                        backgroundColor: const Color(0xFF0F172A),
+                        backgroundColor: takenByOther
+                            ? const Color(0xFF3F1D2E)
+                            : const Color(0xFF0F172A),
                         labelStyle: GoogleFonts.outfit(
-                          color: selected ? Colors.black : Colors.white70,
+                          color: selected
+                              ? Colors.black
+                              : (takenByOther ? Colors.white38 : Colors.white70),
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                         ),
-                        onSelected: (_) async {
-                          HapticFeedback.selectionClick();
-                          LobbyAudioService.instance.playSitOrRest();
-                          await LobbyDataService.instance
-                              .setAssignedDeskSpotId(g.spotId);
-                        },
+                        onSelected: widget.isFaculty
+                            ? null
+                            : (_) async {
+                                HapticFeedback.selectionClick();
+                                final res = await LobbyDataService.instance
+                                    .claimPersonalClassroomDesk(
+                                  deskSpotId: g.spotId,
+                                  nickname: widget.studentName,
+                                );
+                                if (!mounted) return;
+                                if (res.conflict) {
+                                  LobbyAudioService.instance.playQuizWrong();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        '${g.shortLabel} is already claimed by ${res.ownerNickname ?? "a classmate"}. Choose an open seat!',
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                } else if (res.success) {
+                                  LobbyAudioService.instance.playSitOrRest();
+                                  LobbyPresenceService.instance
+                                      .broadcastDeskOrDecorUpdate();
+                                }
+                              },
                       );
                     },
                   ),

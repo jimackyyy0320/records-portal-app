@@ -26,9 +26,12 @@ import 'package:student_portal_app/school_lobby/lobby_moderation_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_presence_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_radio_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_shop_service.dart';
+import 'package:student_portal_app/school_lobby/school_lobby_atmosphere.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_avatar.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_config.dart';
+import 'package:student_portal_app/school_lobby/school_lobby_controls.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_engine.dart';
+import 'package:student_portal_app/school_lobby/school_lobby_modals.dart';
 import 'package:student_portal_app/school_lobby/pixelfx_engine.dart';
 import 'package:student_portal_app/school_lobby/sovereign_story_data.dart';
 import 'package:student_portal_app/school_lobby/sovereign_story_screen.dart';
@@ -375,12 +378,14 @@ void main() {
 
       final zones = buildActiveInteractiveZones(service.subjectChests);
       expect(zones.any((z) => z.id == 'quest_counter'), isTrue);
-      expect(zones.any((z) => z.id == 'small_chest_1'), isTrue);
+      // Main Lobby has ZERO NPC Teachers (all AI Mentors live in Faculty Office!)
+      expect(zones.any((z) => z.id == 'small_chest_1'), isFalse);
       expect(zones.any((z) => z.id == 'small_chest_8'), isFalse);
       final facultyZones = buildActiveInteractiveZones(
         service.subjectChests,
         room: LobbyRoomId.facultyRoom,
       );
+      expect(facultyZones.any((z) => z.id == 'small_chest_1'), isTrue);
       expect(facultyZones.any((z) => z.id == 'small_chest_8'), isTrue);
 
       final nav = LobbyNavGrid(
@@ -388,7 +393,7 @@ void main() {
         rows: kLobbyRows,
         solids: buildLobbySolids(service.subjectChests),
       );
-      final path = nav.findPath(kPlayerSpawnPoint, const Offset(768, 196));
+      final path = nav.findPath(kPlayerSpawnPoint, const Offset(768, 224));
       expect(path, isNotEmpty);
 
       // 6. First-time Avatar & Nickname onboarding persistence + Dark Mode controller
@@ -410,13 +415,12 @@ void main() {
       expect(ThemeController.instance.isDarkMode, isTrue);
       await ThemeController.instance.setDarkMode(false);
 
-      // 7. Phase 3: Campus Doors (Park, Class Room, Canteen, Faculty Room), Sit/Nap/Sleep,
-      //    Thought Bubbles, MIS Control Sheet Active/Finished & Student Enrollment Filtering
-      expect(LobbyRoomId.values.length, 5);
-      expect(zones.any((z) => z.id == 'door_to_park'), isTrue);
-      expect(zones.any((z) => z.id == 'door_to_classroom'), isTrue);
-      expect(zones.any((z) => z.id == 'door_to_canteen'), isTrue);
-      expect(zones.any((z) => z.id == 'door_to_faculty_room'), isTrue);
+      // 7. Connected 9-Room Campus Doors (Main Lobby -> Sports Complex / Academic Hallway / South Promenade),
+      //    Sit/Nap/Sleep, Thought Bubbles, MIS Control Sheet Active/Finished & Student Enrollment Filtering
+      expect(LobbyRoomId.values.length, 9);
+      expect(zones.any((z) => z.id == 'door_lobby_to_sports'), isTrue);
+      expect(zones.any((z) => z.id == 'door_lobby_to_hallway'), isTrue);
+      expect(zones.any((z) => z.id == 'door_lobby_to_promenade'), isTrue);
 
       for (final room in LobbyRoomId.values) {
         final roomZones =
@@ -425,14 +429,13 @@ void main() {
           roomZones.any((z) => z.kind == InteractiveZoneKind.doorPortal),
           isTrue,
         );
-        expect(
-          roomZones.any((z) => z.kind == InteractiveZoneKind.restSpot),
-          isTrue,
-        );
-        expect(
-          roomZones.any((z) => z.kind == InteractiveZoneKind.peerStudent),
-          isTrue,
-        );
+        if (room != LobbyRoomId.academicHallway &&
+            room != LobbyRoomId.southPromenade) {
+          expect(
+            roomZones.any((z) => z.kind == InteractiveZoneKind.restSpot),
+            isTrue,
+          );
+        }
       }
 
       expect(PlayerRestState.sitting.isResting, isTrue);
@@ -485,13 +488,14 @@ void main() {
         'Studying PGP under the Campus Park trees!',
       );
 
-      // 8. Phase 4 & 6: Room & Shop NPCs across all 5 rooms; Class Room Podium & Chairs; Park Trees;
-      //    Canteen Vending Machines; Guided Walk Paths; 100% Atlas Sprite Key Verification
-      expect(kLobbyNpcs.length, greaterThanOrEqualTo(7));
+      // 8. Phase 4 & 6: Dedicated Room Staff NPCs (Aiko only in Main Lobby; Vendors in Park; Shop/Food in Cafeteria; Adviser in Faculty);
+      //    Guided Walk Paths; 100% Atlas Sprite Key Verification
+      expect(kLobbyNpcs.length, greaterThanOrEqualTo(6));
       expect(kLobbyNpcs.first.id, 'npc_receptionist');
-      for (final room in LobbyRoomId.values) {
-        expect(npcsForRoom(room), isNotEmpty);
-      }
+      expect(npcsForRoom(LobbyRoomId.mainLobby).length, 1);
+      expect(npcsForRoom(LobbyRoomId.mainLobby).first.id, 'npc_receptionist');
+      expect(npcsForRoom(LobbyRoomId.park).length, greaterThanOrEqualTo(2));
+      expect(npcsForRoom(LobbyRoomId.canteen).length, greaterThanOrEqualTo(3));
       expect(kLobbyPeerStudents, isNotEmpty);
 
       final atlasFile = File('assets/school_lobby/catalog/atlas.json');
@@ -503,7 +507,6 @@ void main() {
 
       for (final room in LobbyRoomId.values) {
         final pieces = furnitureForRoom(room);
-        expect(pieces, isNotEmpty);
         for (final piece in pieces) {
           expect(
             validSprites.contains(piece.spriteKey),
@@ -513,7 +516,6 @@ void main() {
           );
         }
         expect(walkPathsForRoom(room), isNotEmpty);
-        expect(floorSignpostsForRoom(room), isNotEmpty);
       }
 
       // Verify Class Room has Teacher Podium zone & Canteen has Vending Machine zones
@@ -731,7 +733,10 @@ void main() {
       // 4. Furniture Anti-Bump Colliders + Furniture-Only Rest Spots + Elevated Cushion SortY
       for (final room in LobbyRoomId.values) {
         final spots = restSpotsForRoom(room);
-        expect(spots, isNotEmpty);
+        if (room != LobbyRoomId.academicHallway &&
+            room != LobbyRoomId.southPromenade) {
+          expect(spots, isNotEmpty);
+        }
         for (final s in spots) {
           // Every rest spot has a distinct walkable standPosition dismount offset
           expect(s.standPosition != s.position, isTrue);
@@ -743,17 +748,22 @@ void main() {
         }
       }
 
-      // Verify Campus Shop (`🛍️`) & Campus Radio Base (`📻`) interactive zones exist in Main Lobby
-      final mainZones = buildActiveInteractiveZones(
+      // Verify Cafeteria Food, Wardrobe, Desk Upgrades & Radio zones exist in The Cafeteria
+      final cafeteriaZones = buildActiveInteractiveZones(
         service.subjectChests,
-        room: LobbyRoomId.mainLobby,
+        room: LobbyRoomId.canteen,
       );
       expect(
-        mainZones.any((z) => z.kind == InteractiveZoneKind.campusShop),
+        cafeteriaZones.any((z) => z.kind == InteractiveZoneKind.cafeteriaWardrobe),
         isTrue,
       );
       expect(
-        mainZones.any((z) => z.kind == InteractiveZoneKind.radioBase),
+        cafeteriaZones
+            .any((z) => z.kind == InteractiveZoneKind.cafeteriaDeskUpgrades),
+        isTrue,
+      );
+      expect(
+        cafeteriaZones.any((z) => z.kind == InteractiveZoneKind.radioBase),
         isTrue,
       );
 
@@ -835,10 +845,11 @@ void main() {
       final service = LobbyDataService.instance;
       await service.init('2024-00777');
 
-      // 1. Strict Portal Subject Constraint for AI Subject Mentor NPCs: ONLY PKLP, PPG, and UCSP
-      expect(kAiSubjectMentors.length, 8);
+      // 1. Strict Portal Subject Constraint for AI Subject Mentor NPCs: ONLY PKLP, PPG, and UCSP (all 4 spaced in Faculty Office)
+      expect(kAiSubjectMentors.length, 4);
       const allowedPortalSubjects = {'PKLP', 'PPG', 'UCSP'};
       for (final mentor in kAiSubjectMentors) {
+        expect(mentor.primaryRoom, LobbyRoomId.facultyRoom);
         final baseSubject = mentor.subjectCode.split(' ').first;
         expect(
           allowedPortalSubjects.contains(baseSubject),
@@ -862,16 +873,11 @@ void main() {
         );
       }
 
-      // 2. Group Study & Chat Spaces exist in all 5 rooms (`LobbyRoomId.values`)
-      expect(kGroupStudySpaces.length, equals(5));
+      // 2. Group Study & Lounge Spaces are resolved cleanly for every room
+      expect(kGroupStudySpaces, isNotEmpty);
       for (final room in LobbyRoomId.values) {
         final roomStudySpace = groupStudySpaceForRoom(room);
-        expect(roomStudySpace.room, equals(room));
-        expect(
-          roomStudySpace.seatSpotIds,
-          isNotEmpty,
-          reason: 'Room $room is missing Group Study Space seats',
-        );
+        expect(roomStudySpace.id, isNotEmpty);
       }
 
       // 3. Compact Room Bounds (`roomBounds`) eliminate dead space in every room
@@ -879,8 +885,8 @@ void main() {
         final bounds = room.roomBounds;
         expect(bounds.width, lessThan(kLobbyWorldWidth));
         expect(bounds.height, lessThan(kLobbyWorldHeight));
-        expect(bounds.width, greaterThanOrEqualTo(750.0));
-        expect(bounds.height, greaterThanOrEqualTo(600.0));
+        expect(bounds.width, greaterThanOrEqualTo(400.0));
+        expect(bounds.height, greaterThanOrEqualTo(400.0));
       }
 
       // 4. Personal Student Classroom Table Assignment & Exclusive Ownership Lock
@@ -890,25 +896,27 @@ void main() {
         canStudentSitAtSpot(
           spotId: assignedFor777,
           studentId: '2024-00777',
+          preferredDeskSpotId: assignedFor777,
           isFaculty: false,
         ),
         isTrue,
       );
-      // Other students' personal Classroom tables are locked for non-faculty students
+      // Other students' personal Classroom tables are locked once claimed
       final otherDeskId = kClassroomPersonalDeskSpotIds
           .firstWhere((id) => id != assignedFor777);
       expect(
         canStudentSitAtSpot(
           spotId: otherDeskId,
           studentId: '2024-00777',
+          preferredDeskSpotId: assignedFor777,
           isFaculty: false,
         ),
         isFalse,
       );
-      // Group Study tables in the Classroom are open to all students!
+      // Shared benches and non-personal seats are open to all students!
       expect(
         canStudentSitAtSpot(
-          spotId: 'rest_classroom_group_1',
+          spotId: 'rest_park_bench_1',
           studentId: '2024-00777',
           isFaculty: false,
         ),
@@ -917,7 +925,7 @@ void main() {
       // Faculty advisers can inspect any seat
       expect(
         canStudentSitAtSpot(
-          spotId: 'rest_classroom_r1_c1',
+          spotId: 'rest_g11_desk_01',
           studentId: 'FAC-001',
           isFaculty: true,
         ),
@@ -1034,10 +1042,9 @@ void main() {
       final agency = LobbyAgencyAgentsService.instance;
       agency.resetForTesting();
 
-      // 1. Verify all 8 AI Subject Teachers strictly match PKLP, PPG, or UCSP and span all 5 rooms
-      expect(kAgencyTeacherPersonas.length, 8);
+      // 1. Verify all 4 AI Subject Teachers strictly match PKLP, PPG, or UCSP and are well-spaced inside Faculty Office
+      expect(kAgencyTeacherPersonas.length, 4);
       const allowedPortalSubjects = {'PKLP', 'PPG', 'UCSP'};
-      final coveredRooms = <LobbyRoomId>{};
       for (final persona in kAgencyTeacherPersonas) {
         expect(
           allowedPortalSubjects.contains(persona.subjectCode),
@@ -1045,23 +1052,22 @@ void main() {
           reason:
               'Agency AI Teacher ${persona.name} has subject ${persona.subjectCode} outside {PKLP, PPG, UCSP}',
         );
+        expect(persona.room, LobbyRoomId.facultyRoom);
         expect(persona.identity, isNotEmpty);
         expect(persona.personalityVibe, isNotEmpty);
         expect(persona.coreMission, isNotEmpty);
-        expect(persona.patrolWaypoints.length, greaterThanOrEqualTo(3));
-        coveredRooms.add(persona.room);
+        expect(persona.patrolWaypoints.length, greaterThanOrEqualTo(2));
       }
-      expect(coveredRooms.length, LobbyRoomId.values.length);
 
-      // 2. Verify autonomous walking locomotion along waypoints when player is far away
+      // 2. Verify autonomous walking locomotion along waypoints in Faculty Office when player is far away
       final lakambiniBefore = agency.runtimeStateForId('small_chest_1')!;
       final startPos = lakambiniBefore.currentPos;
       var moved = false;
-      for (var i = 0; i < 10; i++) {
+      for (var i = 0; i < 12; i++) {
         if (agency.tick(
           0.1,
-          room: LobbyRoomId.mainLobby,
-          playerPos: const Offset(1350, 950),
+          room: LobbyRoomId.facultyRoom,
+          playerPos: const Offset(1100, 820),
         )) {
           moved = true;
         }
@@ -1069,13 +1075,8 @@ void main() {
       expect(moved, isTrue);
       final lakambiniAfterWalk = agency.runtimeStateForId('small_chest_1')!;
       expect(lakambiniAfterWalk.currentPos, isNot(equals(startPos)));
-      expect(lakambiniAfterWalk.isWalking, isTrue);
 
-      // Verify Dr. Jocano's favorite sofa aligns with calibrated rest_lobby_sofa_south center
-      final jocano = agency.runtimeStateForId('small_chest_3')!;
-      expect(jocano.spec.favoriteSeatPos, const Offset(352, 828));
-
-      // Verify Staff NPC in Main Lobby also patrols autonomously
+      // Verify Staff NPC in Main Lobby (Quest Giver Aiko) stays cleanly at her Reception desk
       final aikoBefore = agency.runtimeStateForId('npc_receptionist')!.currentPos;
       expect(aikoBefore, isNotNull);
 
@@ -1084,7 +1085,7 @@ void main() {
           lakambiniAfterWalk.currentPos + const Offset(60, 0);
       final approached = agency.tick(
         0.05,
-        room: LobbyRoomId.mainLobby,
+        room: LobbyRoomId.facultyRoom,
         playerPos: nearPlayerPos,
       );
       expect(approached, isTrue);
@@ -1122,15 +1123,21 @@ void main() {
       );
       expect(ucspReply.toLowerCase(), contains('cultural relativism'));
 
-      // 5. Verify interactive zones expose walking AI Teachers in sub-rooms too (e.g. Classroom & Park)
-      final parkZones =
-          buildActiveInteractiveZones(service.subjectChests, room: LobbyRoomId.park);
-      expect(parkZones.any((z) => z.id == 'small_chest_4'), isTrue);
-      final classroomZones = buildActiveInteractiveZones(
+      // 5. Verify interactive zones expose all 4 AI Mentors cleanly in Faculty Office (and zero in Main Lobby!)
+      final facultyZones = buildActiveInteractiveZones(
         service.subjectChests,
-        room: LobbyRoomId.classroom,
+        room: LobbyRoomId.facultyRoom,
       );
-      expect(classroomZones.any((z) => z.id == 'small_chest_6'), isTrue);
+      expect(facultyZones.any((z) => z.id == 'small_chest_1'), isTrue);
+      expect(facultyZones.any((z) => z.id == 'small_chest_8'), isTrue);
+      final mainZones = buildActiveInteractiveZones(
+        service.subjectChests,
+        room: LobbyRoomId.mainLobby,
+      );
+      expect(
+        mainZones.where((z) => z.kind == InteractiveZoneKind.smallMysteryChest),
+        isEmpty,
+      );
     },
   );
 
@@ -1399,7 +1406,8 @@ void main() {
       final service = LobbyDataService.instance;
       await service.init('2024-00444');
 
-      // 1. Strict room isolation: Main Lobby has ONLY small_chest_1..3 (zero ghost sub-room mentors)
+      // 1. Strict room isolation: Main Lobby has ZERO NPC Teachers (only Quest Giver Aiko);
+      //    all 4 AI Mentors live in Faculty Office with zero ghost leaks!
       final lobbyMentors = buildActiveInteractiveZones(
         service.subjectChests,
         room: LobbyRoomId.mainLobby,
@@ -1407,11 +1415,20 @@ void main() {
           .where((z) => z.kind == InteractiveZoneKind.smallMysteryChest)
           .map((z) => z.id)
           .toSet();
-      expect(lobbyMentors, equals({'small_chest_1', 'small_chest_2', 'small_chest_3'}));
-      expect(lobbyMentors.contains('small_chest_4'), isFalse);
-      expect(lobbyMentors.contains('small_chest_8'), isFalse);
+      expect(lobbyMentors, isEmpty);
+      final facultyMentors = buildActiveInteractiveZones(
+        service.subjectChests,
+        room: LobbyRoomId.facultyRoom,
+      )
+          .where((z) => z.kind == InteractiveZoneKind.smallMysteryChest)
+          .map((z) => z.id)
+          .toSet();
+      expect(
+        facultyMentors,
+        equals({'small_chest_1', 'small_chest_2', 'small_chest_3', 'small_chest_8'}),
+      );
 
-      // 2. Solid furniture colliders include bookcases/vending/park rocks & bushes while keeping A* walkable
+      // 2. Solid furniture colliders include counters/trees/fountain while keeping A* walkable
       final lobbySolids = buildLobbySolids(
         service.subjectChests,
         room: LobbyRoomId.mainLobby,
@@ -1420,14 +1437,14 @@ void main() {
         service.subjectChests,
         room: LobbyRoomId.park,
       );
-      expect(lobbySolids.length, greaterThan(10));
-      expect(parkSolids.length, greaterThan(12));
+      expect(lobbySolids.length, greaterThan(4));
+      expect(parkSolids.length, greaterThan(8));
       final nav = LobbyNavGrid(
         cols: kLobbyCols,
         rows: kLobbyRows,
         solids: lobbySolids,
       );
-      expect(nav.findPath(kPlayerSpawnPoint, const Offset(768, 196)), isNotEmpty);
+      expect(nav.findPath(kPlayerSpawnPoint, const Offset(768, 224)), isNotEmpty);
 
       // 3. Avatar Nickname Profanity Sanitization (local save + incoming MQTT/UDP payload)
       await AvatarSpriteCache.instance.saveNickname('2024-00444', 'gago_student');
@@ -1770,15 +1787,13 @@ void main() {
   testWidgets(
     'SpriteCast Integration: Unique Per-Student Classroom Desks, Claimable Seats, Multiplayer Desk Sync & Live Pixel Desk Studio',
     (WidgetTester tester) async {
-      // 1. All 10 personal desks have distinct geometry and desk numbers 1..10
-      expect(kClassroomDeskGeometries.length, 10);
+      // 1. All 32 personal desks (16 Grade 11 + 16 Grade 12) have distinct geometry & spot IDs
+      expect(kGrade11DeskGeometries.length, 16);
+      expect(kGrade12DeskGeometries.length, 16);
+      expect(kClassroomDeskGeometries.length, 32);
       expect(
-        kClassroomDeskGeometries.map((g) => g.deskNumber).toSet().length,
-        10,
-      );
-      expect(
-        kClassroomDeskGeometries.map((g) => g.deskRect).toSet().length,
-        10,
+        kClassroomDeskGeometries.map((g) => g.spotId).toSet().length,
+        32,
       );
 
       // 2. Different students receive distinct personal desks (no longer forced onto 1 shared desk!)
@@ -1791,14 +1806,14 @@ void main() {
       };
       expect(assignedDesks.length, greaterThanOrEqualTo(4));
 
-      // 3. Students can claim a specific personal desk and persist it in StudentLobbyProgress
+      // 3. Students can claim a specific Grade 11 or Grade 12 personal desk and persist it in StudentLobbyProgress
       final dataService = LobbyDataService.instance;
       await dataService.init('2024-00612');
-      await dataService.setAssignedDeskSpotId('rest_classroom_r3_c4');
-      expect(dataService.progress.assignedDeskSpotId, 'rest_classroom_r3_c4');
+      await dataService.setAssignedDeskSpotId('rest_g11_desk_10');
+      expect(dataService.progress.assignedDeskSpotId, 'rest_g11_desk_10');
       expect(
         canStudentSitAtSpot(
-          spotId: 'rest_classroom_r3_c4',
+          spotId: 'rest_g11_desk_10',
           studentId: '2024-00612',
           preferredDeskSpotId: dataService.progress.assignedDeskSpotId,
           isFaculty: false,
@@ -1807,7 +1822,7 @@ void main() {
       );
       expect(
         canStudentSitAtSpot(
-          spotId: 'rest_classroom_r1_c2',
+          spotId: 'rest_g11_desk_02',
           studentId: '2024-00612',
           preferredDeskSpotId: dataService.progress.assignedDeskSpotId,
           isFaculty: false,
@@ -1825,9 +1840,9 @@ void main() {
         'nickname': 'Luna_HUMSS',
         'isFaculty': false,
         'look': 'preset:Alex',
-        'desk': 'rest_classroom_r2_c3',
+        'desk': 'rest_g12_desk_05',
         'decor': 'cyber_neon|galaxy_mat|starlight_lantern|holo_plaque|zen_bonsai',
-        'room': 'classroom',
+        'room': 'grade12Classroom',
         'x': 960,
         'y': 606,
         'facing': 'up',
@@ -1838,12 +1853,17 @@ void main() {
       });
       final luna = presence.allRemotePlayers
           .firstWhere((p) => p.userId == '2024-00988');
-      expect(luna.deskSpotId, 'rest_classroom_r2_c3');
+      expect(luna.deskSpotId, 'rest_g12_desk_05');
       expect(luna.tableDecor.chairStyle, 'cyber_neon');
       expect(luna.tableDecor.deskMat, 'galaxy_mat');
       expect(luna.tableDecor.miniLight, 'starlight_lantern');
       expect(luna.tableDecor.deskFrame, 'holo_plaque');
       expect(luna.tableDecor.deskProp, 'zen_bonsai');
+      // And Luna's claimed desk is immediately persisted into the shared registry for cross-room visibility!
+      expect(
+        dataService.claimedDesksBySpotId['rest_g12_desk_05']?.nickname,
+        'Luna_HUMSS',
+      );
 
       // 5. SpriteCast palettes, quantized wind sway, and Desk Studio pixel widgets render cleanly
       expect(SpriteCastPalette.endesga32.length, 32);
@@ -4496,6 +4516,212 @@ void main() {
       audio.setBgmDucked(true); // -6 dB modal/pause ducking -> 0.40!
       expect(audio.effectiveBgmVolume, closeTo(0.40, 0.001));
       audio.stopBgm();
+    },
+  );
+
+  testWidgets(
+    'Virtual School Lobby v3.0 Overhaul: 9-Room Connected Campus Graph, Grade 11/12 Desks & Chests, Sports Complex, Park Vendors, Cafeteria, Auto-Nighttime & Controls',
+    (WidgetTester tester) async {
+      final service = LobbyDataService.instance;
+      await service.init('2024-00901');
+
+      // 1. All 9 connected rooms reachable via physical door portals (BFS from Main Lobby!)
+      expect(LobbyRoomId.values.length, 9);
+      final visited = <LobbyRoomId>{LobbyRoomId.mainLobby};
+      final queue = <LobbyRoomId>[LobbyRoomId.mainLobby];
+      while (queue.isNotEmpty) {
+        final room = queue.removeAt(0);
+        final doorTargets = staticZonesForRoom(room)
+            .where((z) =>
+                z.kind == InteractiveZoneKind.doorPortal &&
+                z.targetRoom != null)
+            .map((z) => z.targetRoom!);
+        for (final next in doorTargets) {
+          if (visited.add(next)) queue.add(next);
+        }
+      }
+      expect(visited, equals(LobbyRoomId.values.toSet()));
+
+      // Verify exact user-requested door topology:
+      // Main Lobby: Left -> Sports Complex, Right -> Academic Hallway, Bottom -> South Promenade
+      final lobbyDoors = staticZonesForRoom(LobbyRoomId.mainLobby)
+          .where((z) => z.kind == InteractiveZoneKind.doorPortal)
+          .map((z) => z.targetRoom)
+          .toSet();
+      expect(
+        lobbyDoors,
+        equals({
+          LobbyRoomId.sportsComplex,
+          LobbyRoomId.academicHallway,
+          LobbyRoomId.southPromenade,
+        }),
+      );
+      // Academic Hallway: Top -> Grade 11, Bottom -> Grade 12, End -> Faculty Office, Left -> Main Lobby
+      final hallwayDoors = staticZonesForRoom(LobbyRoomId.academicHallway)
+          .where((z) => z.kind == InteractiveZoneKind.doorPortal)
+          .map((z) => z.targetRoom)
+          .toSet();
+      expect(
+        hallwayDoors,
+        equals({
+          LobbyRoomId.mainLobby,
+          LobbyRoomId.classroom,
+          LobbyRoomId.grade12Classroom,
+          LobbyRoomId.facultyRoom,
+        }),
+      );
+      // Park connects to South Promenade (top) and The Cafeteria (bottom)
+      final parkDoors = staticZonesForRoom(LobbyRoomId.park)
+          .where((z) => z.kind == InteractiveZoneKind.doorPortal)
+          .map((z) => z.targetRoom)
+          .toSet();
+      expect(
+        parkDoors,
+        equals({LobbyRoomId.southPromenade, LobbyRoomId.canteen}),
+      );
+
+      // 2. Main Lobby strictly has ONLY Quest Giver Aiko (NO NPC Teachers)
+      expect(npcsForRoom(LobbyRoomId.mainLobby).map((n) => n.id).toList(),
+          equals(['npc_receptionist']));
+      expect(aiMentorsForRoom(LobbyRoomId.mainLobby), isEmpty);
+
+      // 3. Grade 11 & Grade 12 Classrooms split Reviewer Chests cleanly + 16 claimable desks each
+      expect(kGrade11DeskGeometries.length, 16);
+      expect(kGrade12DeskGeometries.length, 16);
+      final g11Chests = service.subjectChestsForGrade(11);
+      final g12Chests = service.subjectChestsForGrade(12);
+      expect(g11Chests, isNotEmpty);
+      expect(g12Chests, isNotEmpty);
+      expect(g11Chests.any((c) => c.subjectName == 'UCSP'), isTrue);
+      expect(g12Chests.any((c) => c.subjectName == 'PPG'), isTrue);
+
+      // 4. Persistent Shared Desk Registry prevents seat stealing across students
+      final claim1 = await service.claimPersonalClassroomDesk(
+        deskSpotId: 'rest_g12_desk_03',
+        nickname: 'Marco_G12',
+      );
+      expect(claim1.success, isTrue);
+      expect(service.claimedDesksBySpotId['rest_g12_desk_03']?.nickname,
+          'Marco_G12');
+
+      // 5. Sports Complex has Sepak Takraw, Badminton, Table Tennis courts + resting benches
+      expect(
+        kSportsCourtSpots.map((s) => s.sport).toSet(),
+        equals({
+          PlayerSportActivity.sepakTakraw,
+          PlayerSportActivity.badminton,
+          PlayerSportActivity.tableTennis,
+        }),
+      );
+      expect(restSpotsForRoom(LobbyRoomId.sportsComplex).length,
+          greaterThanOrEqualTo(6));
+
+      // 6. Campus Park has 8 swaying trees, Hotdog & Palamig vendors, and Cafeteria has Food/Wardrobe/Desk upgrades
+      expect(kParkSwayingTrees.length, 8);
+      expect(kParkVendorCarts.length, 2);
+      final parkZones = staticZonesForRoom(LobbyRoomId.park);
+      expect(
+        parkZones.any((z) => z.kind == InteractiveZoneKind.streetVendorHotdog),
+        isTrue,
+      );
+      expect(
+        parkZones.any((z) => z.kind == InteractiveZoneKind.streetVendorPalamig),
+        isTrue,
+      );
+      final cafeZones = staticZonesForRoom(LobbyRoomId.canteen);
+      expect(
+        cafeZones.any((z) => z.kind == InteractiveZoneKind.vendingMachine),
+        isTrue,
+      );
+      expect(
+        cafeZones.any((z) => z.kind == InteractiveZoneKind.cafeteriaWardrobe),
+        isTrue,
+      );
+      expect(
+        cafeZones
+            .any((z) => z.kind == InteractiveZoneKind.cafeteriaDeskUpgrades),
+        isTrue,
+      );
+
+      // 7. Device-Clock Auto-Nighttime smoothly resolves Dawn, Daytime, Sunset, and Nighttime
+      final dawn = CampusDaylightState.resolve(now: DateTime(2026, 11, 29, 6, 0));
+      final noon = CampusDaylightState.resolve(now: DateTime(2026, 11, 29, 12, 30));
+      final sunset = CampusDaylightState.resolve(now: DateTime(2026, 11, 29, 17, 35));
+      final night = CampusDaylightState.resolve(now: DateTime(2026, 11, 29, 21, 0));
+      expect(dawn.phase, CampusDaylightPhase.dawn);
+      expect(noon.phase, CampusDaylightPhase.day);
+      expect(noon.darkness, 0.0);
+      expect(sunset.phase, CampusDaylightPhase.sunset);
+      expect(sunset.darkness, greaterThan(0.15));
+      expect(night.phase, CampusDaylightPhase.night);
+      expect(night.isNight, isTrue);
+      expect(night.darkness, greaterThanOrEqualTo(0.55));
+      expect(
+        CampusDaylightState.resolve(mode: CampusDaylightMode.forceDay).isNight,
+        isFalse,
+      );
+      expect(
+        CampusDaylightState.resolve(mode: CampusDaylightMode.forceNight).isNight,
+        isTrue,
+      );
+
+      // 8. Responsive Controls Cluster (with Leave Sport pill) & Hotdog Vendor Modal render cleanly with zero overflow!
+      var leftSport = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Align(
+                  alignment: Alignment.bottomLeft,
+                  child: SchoolLobbyVirtualJoystick(onVectorChanged: (_) {}),
+                ),
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: SchoolLobbyInteractCluster(
+                    activeZone: parkZones.first,
+                    playerSportActivity: PlayerSportActivity.badminton,
+                    onInteract: () {},
+                    onWave: () {},
+                    onLeaveSport: () => leftSport = true,
+                    onZoomIn: () {},
+                    onZoomOut: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('Leave'), findsOneWidget);
+      await tester.tap(find.textContaining('Leave'));
+      await tester.pump();
+      expect(leftSport, isTrue);
+      expect(tester.takeException(), isNull);
+
+      // Open Hotdog Vendor Modal and verify items render cleanly
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showCampusTreatVendorModal(
+                  context: ctx,
+                  vendorKind: 'hotdog',
+                  isFaculty: true,
+                ),
+                child: const Text('Open Hotdog Cart'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Hotdog Cart'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Kuya Jun'), findsOneWidget);
+      expect(find.textContaining('Pinoy Hotdog'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

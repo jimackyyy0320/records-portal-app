@@ -7,7 +7,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../models/portal_models.dart';
-import '../services/api_service.dart';
 import 'lobby_data_service.dart';
 import 'lobby_moderation_service.dart';
 import 'lobby_radio_service.dart';
@@ -36,6 +35,13 @@ class RemoteLobbyPlayer {
   AvatarFacing facing;
   bool isWalking;
   PlayerRestState restState;
+
+  /// Active Sports Complex court rally animation (`none` | `sepakTakraw` | `badminton` | `tableTennis`).
+  String sportActivityId;
+  int sportCourtSide;
+
+  /// Active Park street-food or Cafeteria held food/drink prop ID.
+  String? activeTreatId;
 
   /// Active cloud Thought Bubble text (`💭`) and its expiration timestamp.
   String? thoughtText;
@@ -73,6 +79,9 @@ class RemoteLobbyPlayer {
     this.facing = AvatarFacing.down,
     this.isWalking = false,
     this.restState = PlayerRestState.none,
+    this.sportActivityId = 'none',
+    this.sportCourtSide = 0,
+    this.activeTreatId,
     this.thoughtText,
     this.thoughtUntilMs = 0,
     this.waveUntilMs = 0,
@@ -84,6 +93,9 @@ class RemoteLobbyPlayer {
     this.tableDecor = const LobbyTableDecorConfig(),
   });
 
+  bool get isPlayingSport =>
+      sportActivityId.isNotEmpty && sportActivityId != 'none';
+
   bool get hasActiveThought =>
       thoughtText != null &&
       thoughtText!.trim().isNotEmpty &&
@@ -92,6 +104,16 @@ class RemoteLobbyPlayer {
   bool get isWaving => DateTime.now().millisecondsSinceEpoch < waveUntilMs;
 
   String get statusLabel {
+    if (isPlayingSport) {
+      switch (sportActivityId) {
+        case 'sepakTakraw':
+          return '🏐 Sepak Takraw';
+        case 'badminton':
+          return '🏸 Badminton';
+        case 'tableTennis':
+          return '🏓 Table Tennis';
+      }
+    }
     switch (restState) {
       case PlayerRestState.sitting:
         return '🪑 Sitting';
@@ -141,7 +163,6 @@ class LobbyPresenceService extends ChangeNotifier {
 
   static const String _kMqttTopic = 'mis_shs/campus_lobby/live_v2/state';
   static const int _kLanUdpPort = 45454;
-  static const String _kCloudPresenceManifestId = '999999002';
 
   /// Players who haven't sent a heartbeat or movement packet in 18 seconds are pruned.
   static const int kPlayerTimeoutMs = 18000;
@@ -161,9 +182,13 @@ class LobbyPresenceService extends ChangeNotifier {
   String? _selfBadgeIcon;
   LobbyRoomId _selfRoom = LobbyRoomId.mainLobby;
   Offset _selfPos = kPlayerSpawnPoint;
+  Offset _selfVelocity = Offset.zero;
   AvatarFacing _selfFacing = AvatarFacing.down;
   bool _selfIsWalking = false;
   PlayerRestState _selfRestState = PlayerRestState.none;
+  String _selfSportActivityId = 'none';
+  int _selfSportCourtSide = 0;
+  String? _selfActiveTreatId;
   String? _selfThoughtText;
   int _selfThoughtUntilMs = 0;
 
@@ -173,6 +198,8 @@ class LobbyPresenceService extends ChangeNotifier {
   bool _isConnected = false;
   bool _isDisposedOrStopped = true;
 
+  /// Dual-broker primary WebSocket endpoints (connected simultaneously to eliminate
+  /// EMQX vs. HiveMQ split-brain partitioning across student networks!).
   static const List<_MqttEndpointConfig> _kMqttEndpoints = <_MqttEndpointConfig>[
     _MqttEndpointConfig.ws(
       label: 'EMQX-WSS',
@@ -182,23 +209,9 @@ class LobbyPresenceService extends ChangeNotifier {
       label: 'HiveMQ-WSS',
       url: 'wss://broker.hivemq.com:8884/mqtt',
     ),
-    _MqttEndpointConfig.tcp(
-      label: 'HiveMQ-TCP',
-      host: 'broker.hivemq.com',
-      port: 1883,
-      useTls: false,
-    ),
-    _MqttEndpointConfig.tcp(
-      label: 'EMQX-TLS',
-      host: 'broker.emqx.io',
-      port: 8883,
-      useTls: true,
-    ),
   ];
 
   final List<_RealtimeMqttChannel> _mqttChannels = <_RealtimeMqttChannel>[];
-  int _activeMqttEndpointIndex = 0;
-  Timer? _mqttFailoverTimer;
   RawDatagramSocket? _udpSocket;
   StreamSubscription<RawSocketEvent>? _udpSub;
   Timer? _heartbeatTimer;
@@ -211,6 +224,10 @@ class LobbyPresenceService extends ChangeNotifier {
   AvatarFacing? _lastBroadcastFacing;
   bool _lastBroadcastWalking = false;
   String? _lastBroadcastThought;
+  String? _lastBroadcastDesk;
+  String? _lastBroadcastDecor;
+  String _lastBroadcastSport = 'none';
+  String? _lastBroadcastTreat;
 
   /// Set to `false` during unit tests to avoid real network sockets.
   bool enableNetworkTransport = true;
@@ -297,25 +314,28 @@ class LobbyPresenceService extends ChangeNotifier {
     _selfBadgeIcon = equippedBadgeIcon;
     _selfRoom = initialRoom;
     _selfPos = initialPos;
+    _selfVelocity = Offset.zero;
     _selfFacing = AvatarFacing.down;
     _selfIsWalking = false;
     _selfRestState = PlayerRestState.none;
+    _selfSportActivityId = 'none';
+    _selfSportCourtSide = 0;
+    _selfActiveTreatId = LobbyDataService.instance.progress.hasActiveTreat
+        ? LobbyDataService.instance.progress.activeTreatId
+        : null;
     _selfSessionStartMs = nowMs;
     _selfSeq = 0;
-    _activeMqttEndpointIndex = 0;
 
     if (!enableNetworkTransport) return;
 
     // 1. Start Instant LAN / Hotspot UDP Broadcast Socket (1-5ms latency on same Wi-Fi)
     unawaited(_startLanUdpSocket());
 
-    // 2. Start 1 Active Primary MQTT v3.1.1 Channel with Sequential Automatic Failover
-    //    across all 4 endpoints (EMQX-WSS -> HiveMQ-WSS -> HiveMQ-TCP -> EMQX-TLS),
-    //    preventing 8x-18x duplicate packet amplification across redundant sockets.
-    _connectActiveMqttEndpoint();
+    // 2. Connect dual simultaneous MQTT v3.1.1 WSS bridges (EMQX + HiveMQ) so students
+    //    on different networks NEVER split-brain; duplicate frames are dropped by (sessionMs, seq)!
+    _connectDualMqttBrokers();
 
-    // 3. Broadcast immediate join + 2.5-second fast heartbeat & stale player pruning
-    _broadcastPacketSync(type: 'hello_join');
+    // 3. 2.5-second fast heartbeat & stale player pruning (initial hello_join fires on CONNACK)
     _heartbeatTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
       if (_isDisposedOrStopped) return;
       _pruneStalePlayers();
@@ -330,12 +350,9 @@ class LobbyPresenceService extends ChangeNotifier {
       }
     });
 
-    // 5. One-time initial seed from Google Drive snapshot ONLY if no live peers seen after 3.5s
-    Future.delayed(const Duration(milliseconds: 3500), () {
-      if (!_isDisposedOrStopped && _remotePlayers.isEmpty) {
-        unawaited(_pullInitialCloudSeedOnce());
-      }
-    });
+    // 5. Hydrate persistent Classroom Desks Registry from Google Sheets so all classmates'
+    //    Grade 11 & Grade 12 table designs render immediately even if owners are offline!
+    unawaited(LobbyDataService.instance.refreshClassroomDesksFromServer());
   }
 
   /// Cleanly broadcasts a `'leave'` event and closes active timers/sockets when exiting the lobby.
@@ -349,8 +366,6 @@ class LobbyPresenceService extends ChangeNotifier {
     _heartbeatTimer = null;
     _mqttKeepAliveTimer?.cancel();
     _mqttKeepAliveTimer = null;
-    _mqttFailoverTimer?.cancel();
-    _mqttFailoverTimer = null;
 
     for (final ch in _mqttChannels) {
       ch.dispose();
@@ -368,50 +383,42 @@ class LobbyPresenceService extends ChangeNotifier {
     _lastHelloReplyToPeerMs.clear();
   }
 
-  void _connectActiveMqttEndpoint() {
+  void _connectDualMqttBrokers() {
     if (_isDisposedOrStopped || !enableNetworkTransport) return;
-    _mqttFailoverTimer?.cancel();
-    _mqttFailoverTimer = null;
-
     for (final ch in _mqttChannels) {
       ch.dispose();
     }
     _mqttChannels.clear();
 
-    final idx = _activeMqttEndpointIndex % _kMqttEndpoints.length;
-    final config = _kMqttEndpoints[idx];
-    final ch = _RealtimeMqttChannel(
-      config: config,
-      clientId: 'mis_${_selfPeerKey}_$idx',
-      topic: _kMqttTopic,
-      onJsonPayload: _handleRawJsonPayload,
-      onConnectedChanged: (connected) {
-        if (_isDisposedOrStopped) return;
-        final anyConn =
-            _mqttChannels.any((c) => c.isConnected) || _udpSocket != null;
-        if (_isConnected != anyConn) {
-          _isConnected = anyConn;
-          notifyListeners();
-        }
-        if (connected) {
-          _broadcastPacketSync(type: 'hello_join');
-        }
-      },
-      onDisconnectedOrFailed: _scheduleMqttFailover,
-    );
-    _mqttChannels.add(ch);
-    unawaited(ch.connect());
+    for (var idx = 0; idx < _kMqttEndpoints.length; idx++) {
+      final config = _kMqttEndpoints[idx];
+      final ch = _RealtimeMqttChannel(
+        config: config,
+        clientId: 'mis_${_selfPeerKey}_$idx',
+        topic: _kMqttTopic,
+        onJsonPayload: _handleRawJsonPayload,
+        onConnectedChanged: (connected) {
+          if (_isDisposedOrStopped) return;
+          final anyConn =
+              _mqttChannels.any((c) => c.isConnected) || _udpSocket != null;
+          if (_isConnected != anyConn) {
+            _isConnected = anyConn;
+            notifyListeners();
+          }
+          if (connected) {
+            _broadcastPacketSync(type: 'hello_join', burstDuplicate: true);
+          }
+        },
+      );
+      _mqttChannels.add(ch);
+      unawaited(ch.connect());
+    }
   }
 
-  void _scheduleMqttFailover() {
+  /// Immediately broadcasts a claimed Classroom Desk or Table Decor update to all peers.
+  void broadcastDeskOrDecorUpdate() {
     if (_isDisposedOrStopped || !enableNetworkTransport) return;
-    if (_mqttFailoverTimer != null && _mqttFailoverTimer!.isActive) return;
-    _mqttFailoverTimer = Timer(const Duration(milliseconds: 1800), () {
-      if (_isDisposedOrStopped || !enableNetworkTransport) return;
-      _activeMqttEndpointIndex =
-          (_activeMqttEndpointIndex + 1) % _kMqttEndpoints.length;
-      _connectActiveMqttEndpoint();
-    });
+    _broadcastPacketSync(type: 'desk_update', burstDuplicate: true);
   }
 
   /// Updates the local player's state and streams to all online players in real time.
@@ -419,11 +426,17 @@ class LobbyPresenceService extends ChangeNotifier {
     String? nickname,
     LobbyAvatarLook? look,
     String? equippedBadgeIcon,
+    bool clearBadgeIcon = false,
     LobbyRoomId? room,
     Offset? position,
+    Offset? velocity,
     AvatarFacing? facing,
     bool? isWalking,
     PlayerRestState? restState,
+    String? sportActivityId,
+    int? sportCourtSide,
+    String? activeTreatId,
+    bool clearActiveTreat = false,
     String? thoughtText,
     int? thoughtUntilMs,
     bool triggerWave = false,
@@ -433,14 +446,24 @@ class LobbyPresenceService extends ChangeNotifier {
       _selfNickname = LobbyModerationService.instance.sanitizeText(nickname);
     }
     if (look != null) _selfLook = look;
-    if (equippedBadgeIcon != null || equippedBadgeIcon == null) {
-      _selfBadgeIcon = equippedBadgeIcon ?? _selfBadgeIcon;
+    if (clearBadgeIcon) {
+      _selfBadgeIcon = null;
+    } else if (equippedBadgeIcon != null) {
+      _selfBadgeIcon = equippedBadgeIcon;
     }
     if (room != null) _selfRoom = room;
     if (position != null) _selfPos = position;
+    if (velocity != null) _selfVelocity = velocity;
     if (facing != null) _selfFacing = facing;
     if (isWalking != null) _selfIsWalking = isWalking;
     if (restState != null) _selfRestState = restState;
+    if (sportActivityId != null) _selfSportActivityId = sportActivityId;
+    if (sportCourtSide != null) _selfSportCourtSide = sportCourtSide;
+    if (clearActiveTreat) {
+      _selfActiveTreatId = null;
+    } else if (activeTreatId != null) {
+      _selfActiveTreatId = activeTreatId;
+    }
     if (thoughtText != null || thoughtUntilMs != null) {
       _selfThoughtText = thoughtText;
       _selfThoughtUntilMs = thoughtUntilMs ?? 0;
@@ -449,21 +472,32 @@ class LobbyPresenceService extends ChangeNotifier {
     if (_isDisposedOrStopped || !enableNetworkTransport) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final progress = LobbyDataService.instance.progress;
+    final curDesk = progress.assignedDeskSpotId;
+    final curDecor = progress.tableDecor.encodeCompact();
     final roomChanged = _lastBroadcastRoom != _selfRoom;
     final restChanged = _lastBroadcastRest != _selfRestState;
     final thoughtChanged = _lastBroadcastThought != _selfThoughtText;
     final facingChanged = _lastBroadcastFacing != _selfFacing;
+    final deskChanged = _lastBroadcastDesk != curDesk;
+    final decorChanged = _lastBroadcastDecor != curDecor;
+    final sportChanged = _lastBroadcastSport != _selfSportActivityId;
+    final treatChanged = _lastBroadcastTreat != _selfActiveTreatId;
     final startedWalking = !_lastBroadcastWalking && _selfIsWalking;
     final stoppedWalking = _lastBroadcastWalking && !_selfIsWalking;
     final distMoved = (_selfPos - _lastBroadcastPos).distance;
 
-    // Broadcast with 0ms delay on any state transition (start/stop walk, turn, room switch,
-    // rest pose, wave, or Thought Bubble), and stream continuous walking at 12.5 Hz (every 80ms)!
+    // Broadcast with 0ms delay on any state transition (walk, turn, room, rest,
+    // desk claim/decor, sport animation, held treat, wave, or thought bubble)!
     final isImportantTransition = forceImmediateBroadcast ||
         triggerWave ||
         roomChanged ||
         restChanged ||
         thoughtChanged ||
+        deskChanged ||
+        decorChanged ||
+        sportChanged ||
+        treatChanged ||
         startedWalking ||
         stoppedWalking ||
         facingChanged;
@@ -479,14 +513,20 @@ class LobbyPresenceService extends ChangeNotifier {
       _lastBroadcastFacing = _selfFacing;
       _lastBroadcastWalking = _selfIsWalking;
       _lastBroadcastThought = _selfThoughtText;
+      _lastBroadcastDesk = curDesk;
+      _lastBroadcastDecor = curDecor;
+      _lastBroadcastSport = _selfSportActivityId;
+      _lastBroadcastTreat = _selfActiveTreatId;
 
       final pktType = triggerWave
           ? 'wave'
-          : (thoughtChanged &&
-                  _selfThoughtText != null &&
-                  _selfThoughtText!.isNotEmpty
-              ? 'thought'
-              : 'state');
+          : (deskChanged || decorChanged
+              ? 'desk_update'
+              : (thoughtChanged &&
+                      _selfThoughtText != null &&
+                      _selfThoughtText!.isNotEmpty
+                  ? 'thought'
+                  : 'state'));
 
       _broadcastPacketSync(
         type: pktType,
@@ -613,6 +653,20 @@ class LobbyPresenceService extends ChangeNotifier {
     }
 
     final userId = (data['userId'] ?? peerKey).toString();
+    // Evict any stale ghost session for the exact same userId with an older sessionStartMs
+    if (userId.isNotEmpty && incomingSessionMs > 0) {
+      final staleSameUserKeys = _remotePlayers.entries
+          .where((e) =>
+              e.key != peerKey &&
+              e.value.userId == userId &&
+              e.value.sessionStartMs <= incomingSessionMs)
+          .map((e) => e.key)
+          .toList();
+      for (final sk in staleSameUserKeys) {
+        _remotePlayers.remove(sk);
+        _lastHelloReplyToPeerMs.remove(sk);
+      }
+    }
     final rawNickname = (data['nickname'] ?? 'Student').toString().trim();
     final sanitizedNick =
         LobbyModerationService.instance.sanitizeText(rawNickname).trim();
@@ -645,17 +699,34 @@ class LobbyPresenceService extends ChangeNotifier {
       (r) => r.name == restName,
       orElse: () => PlayerRestState.none,
     );
+    final sportActivityId = (data['sport'] ?? 'none').toString().trim();
+    final sportCourtSide =
+        (data['sportSide'] is num) ? (data['sportSide'] as num).toInt() : 0;
+    final rawTreat = data['treat']?.toString().trim();
+    final activeTreatId =
+        (rawTreat != null && rawTreat.isNotEmpty) ? rawTreat : null;
     final rawThoughtText = data['thought']?.toString();
     final thoughtText = rawThoughtText != null
         ? LobbyModerationService.instance.sanitizeText(rawThoughtText)
         : null;
     final rawDeskSpotId = data['desk']?.toString().trim();
     final deskSpotId = (rawDeskSpotId != null &&
-            isPersonalClassroomDeskSpot(rawDeskSpotId))
+            LobbyDataService.isValidClaimableDeskSpotId(rawDeskSpotId))
         ? rawDeskSpotId
-        : assignedClassroomDeskSpotIdForStudent(userId);
+        : null;
     final remoteDecor =
         LobbyTableDecorConfig.decodeCompact(data['decor']?.toString());
+
+    // Immediately upsert into persistent Classroom Desk Registry so classmates' table
+    // designs stay visible even after they walk to another room or log out!
+    if (!isFaculty && deskSpotId != null) {
+      LobbyDataService.instance.upsertRemoteClaimedDesk(
+        deskSpotId: deskSpotId,
+        userId: userId,
+        nickname: nickname,
+        decor: remoteDecor,
+      );
+    }
 
     // Sync Campus Radio 1-hour channel lock if carried in packet
     final radioId = (data['radioId'] ?? '').toString().trim();
@@ -670,10 +741,13 @@ class LobbyPresenceService extends ChangeNotifier {
       );
     }
 
-    // Sync Teacher Moderation (Room Mutes & Campus-Wide Announcement Banner) if sender is Faculty
+    // Sync Teacher Moderation (Room Mutes with timestamp guard & Announcement Banner) if sender is Faculty
     if (isFaculty && data.containsKey('mutedRooms')) {
       LobbyModerationService.instance.applyRemoteFacultyModeration(
         mutedRoomsCsv: (data['mutedRooms'] ?? '').toString(),
+        mutedRoomsTsMs: (data['mutedRoomsTs'] is num)
+            ? (data['mutedRoomsTs'] as num).toInt()
+            : null,
         announcementText: data['announceText']?.toString(),
         announcementSender: nickname,
         announcementTsMs: (data['announceTs'] is num)
@@ -697,6 +771,9 @@ class LobbyPresenceService extends ChangeNotifier {
         facing: facing,
         isWalking: isWalking,
         restState: restState,
+        sportActivityId: sportActivityId.isEmpty ? 'none' : sportActivityId,
+        sportCourtSide: sportCourtSide,
+        activeTreatId: activeTreatId,
         thoughtText: (thoughtText != null && thoughtText.trim().isNotEmpty)
             ? thoughtText.trim()
             : null,
@@ -748,6 +825,10 @@ class LobbyPresenceService extends ChangeNotifier {
       existing.facing = facing;
       existing.isWalking = isWalking;
       existing.restState = restState;
+      existing.sportActivityId =
+          sportActivityId.isEmpty ? 'none' : sportActivityId;
+      existing.sportCourtSide = sportCourtSide;
+      existing.activeTreatId = activeTreatId;
       existing.deskSpotId = deskSpotId;
       existing.tableDecor = remoteDecor;
       existing.lastSeenMs = nowMs;
@@ -796,6 +877,7 @@ class LobbyPresenceService extends ChangeNotifier {
 
   Offset _computeSelfVelocityVector() {
     if (!_selfIsWalking || _selfRestState.isResting) return Offset.zero;
+    if (_selfVelocity != Offset.zero) return _selfVelocity;
     switch (_selfFacing) {
       case AvatarFacing.right:
         return const Offset(kPlayerMoveSpeed, 0);
@@ -820,10 +902,10 @@ class LobbyPresenceService extends ChangeNotifier {
     final radio = LobbyRadioService.instance;
     final mod = LobbyModerationService.instance;
     final progress = LobbyDataService.instance.progress;
-    final selfDeskId = assignedClassroomDeskSpotIdForStudent(
-      _selfUserId,
-      preferredDeskSpotId: progress.assignedDeskSpotId,
-    );
+    final selfDeskId = _selfIsFaculty ? '' : (progress.assignedDeskSpotId ?? '');
+    final selfTreat = _selfActiveTreatId ??
+        (progress.hasActiveTreat ? progress.activeTreatId : null) ??
+        '';
     final sig = _computePacketSignature(
       peerKey: _selfPeerKey,
       userId: _selfUserId,
@@ -849,12 +931,16 @@ class LobbyPresenceService extends ChangeNotifier {
       'facing': _selfFacing.name,
       'isWalking': _selfIsWalking,
       'rest': _selfRestState.name,
+      'sport': _selfSportActivityId,
+      'sportSide': _selfSportCourtSide,
+      'treat': selfTreat,
       'thought': activeThought,
       'radioId': radio.activeStationId,
       'radioTs': radio.lastChangedAtMs,
       'radioBy': radio.lastChangedBy,
       if (_selfIsFaculty) ...{
         'mutedRooms': mod.mutedRoomsCsv,
+        'mutedRoomsTs': mod.mutedRoomsTimestampMs,
         'announceText': mod.activeAnnouncement ?? '',
         'announceTs': mod.announcementTimestampMs,
       },
@@ -950,28 +1036,6 @@ class LobbyPresenceService extends ChangeNotifier {
       if (decoded is Map<String, dynamic> &&
           decoded['app'] == 'mis_shs_lobby_v1') {
         handleIncomingPresencePayload(decoded, isFromLiveStream: true);
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _pullInitialCloudSeedOnce() async {
-    if (_isDisposedOrStopped || !enableNetworkTransport) return;
-    try {
-      final dataUrl =
-          await ApiService.instance.getStudentAvatar(_kCloudPresenceManifestId);
-      if (dataUrl == null || !dataUrl.contains(',')) return;
-      final b64 = dataUrl.split(',').last.trim();
-      final jsonStr = utf8.decode(base64Decode(b64));
-      final decoded = jsonDecode(jsonStr);
-      if (decoded is Map<String, dynamic> && decoded['players'] is List) {
-        for (final item in (decoded['players'] as List)) {
-          if (item is Map) {
-            handleIncomingPresencePayload(
-              Map<String, dynamic>.from(item),
-              isFromLiveStream: false,
-            );
-          }
-        }
       }
     } catch (_) {}
   }
@@ -1102,9 +1166,8 @@ class _RealtimeMqttChannel {
         );
       }
 
-      // Send MQTT v3.1.1 CONNECT + SUBSCRIBE packets immediately
+      // Send MQTT v3.1.1 CONNECT packet first; SUBSCRIBE waits cleanly for CONNACK!
       _writePacket(_buildConnectPacket(clientId));
-      _writePacket(_buildSubscribePacket(_topicBytes));
     } catch (_) {
       _scheduleReconnect();
     }
@@ -1187,8 +1250,9 @@ class _RealtimeMqttChannel {
       _rxBuffer.removeRange(0, totalFrameLen);
 
       if (packetType == 2) {
-        // CONNACK (0x20) -> Connection established!
+        // CONNACK (0x20) -> Connection established! Now send SUBSCRIBE safely.
         if (!_connected) {
+          _writePacket(_buildSubscribePacket(_topicBytes));
           _connected = true;
           onConnectedChanged(true);
         }

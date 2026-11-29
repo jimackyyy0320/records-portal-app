@@ -148,7 +148,7 @@ const List<AgencyPersonaSpec> kAgencyTeacherPersonas = <AgencyPersonaSpec>[
     fullSubjectTitle: 'Pag-aaral ng Kasaysayan at Lipunang Pilipino (PKLP)',
     roleBadge: '🤖📜 PKLP AI Teacher',
     presetName: 'Amelia',
-    room: LobbyRoomId.mainLobby,
+    room: LobbyRoomId.facultyRoom,
     accentColor: 0xFFF97316,
     identity:
         'Makabayan Historian & Cultural Archivist who connects pre-colonial, colonial, and contemporary Philippine history to everyday student life.',
@@ -159,20 +159,14 @@ const List<AgencyPersonaSpec> kAgencyTeacherPersonas = <AgencyPersonaSpec>[
     communicationStyle:
         'Conversational Filipino & English (Taglish) with vivid historical storytelling and reflective Socratic questions.',
     patrolWaypoints: <Offset>[
-      Offset(280, 340),
-      Offset(440, 340),
-      Offset(440, 460),
-      Offset(360, 620),
-      Offset(280, 460),
+      Offset(464, 332),
+      Offset(512, 332),
     ],
     stationLabels: <String>[
-      'Bulletin Board History Archive',
-      'Main Hallway Crossroads',
-      'West Commons Reading Lounge',
-      'Main Lobby Group Study Table',
-      'West Corridor Gallery',
+      'Faculty Office • PKLP Desk',
+      'Faculty Office • PKLP Reading Side',
     ],
-    favoriteSeatPos: Offset(208, 528),
+    favoriteSeatPos: null,
     favoriteSeatFacing: AvatarFacing.down,
     walkingThoughts: <String>[
       '💭 [PKLP] Ang kasaysayan ay hindi lang nakaraan — ito ay gabay sa ating kasalukuyan! 📜',
@@ -216,7 +210,7 @@ const List<AgencyPersonaSpec> kAgencyTeacherPersonas = <AgencyPersonaSpec>[
     fullSubjectTitle: 'Philippine Politics and Governance (PPG)',
     roleBadge: '🤖⚖️ PPG AI Teacher',
     presetName: 'Adam',
-    room: LobbyRoomId.mainLobby,
+    room: LobbyRoomId.facultyRoom,
     accentColor: 0xFFF59E0B,
     identity:
         'Constitutional Law Mentor & Socratic Debate Coach specializing in State Sovereignty, Power Dynamics, and Democratic Institutions.',
@@ -227,18 +221,14 @@ const List<AgencyPersonaSpec> kAgencyTeacherPersonas = <AgencyPersonaSpec>[
     communicationStyle:
         'Clear, structured legal-academic English with Filipino civic examples and memorable mnemonics.',
     patrolWaypoints: <Offset>[
-      Offset(640, 360),
-      Offset(880, 360),
-      Offset(880, 520),
-      Offset(640, 520),
+      Offset(832, 332),
+      Offset(880, 332),
     ],
     stationLabels: <String>[
-      'Central Rotunda North',
-      'East Corridor Crossroads',
-      'Central Commons Plaza',
-      'Main Lobby Lecture Walk',
+      'Faculty Office • PPG Desk',
+      'Faculty Office • PPG Reading Side',
     ],
-    favoriteSeatPos: Offset(496, 528),
+    favoriteSeatPos: null,
     favoriteSeatFacing: AvatarFacing.down,
     walkingThoughts: <String>[
       '💭 [PPG] Harold Lasswell defined Politics as "Who gets what, when, and how." ⚖️',
@@ -282,7 +272,7 @@ const List<AgencyPersonaSpec> kAgencyTeacherPersonas = <AgencyPersonaSpec>[
     fullSubjectTitle: 'Understanding Culture, Society and Politics (UCSP)',
     roleBadge: '🤖🏛️ UCSP AI Teacher',
     presetName: 'Bob',
-    room: LobbyRoomId.mainLobby,
+    room: LobbyRoomId.facultyRoom,
     accentColor: 0xFF10B981,
     identity:
         'Field Anthropologist & Sociologist inspired by F. Landa Jocano, studying how Culture, Society, and Politics shape human behavior.',
@@ -293,22 +283,14 @@ const List<AgencyPersonaSpec> kAgencyTeacherPersonas = <AgencyPersonaSpec>[
     communicationStyle:
         'Engaging bilingual social-science mentorship packed with concrete cultural comparisons and easy-to-remember distinctions.',
     patrolWaypoints: <Offset>[
-      Offset(1020, 360),
-      Offset(1220, 360),
-      Offset(1020, 540),
-      Offset(980, 740),
-      Offset(768, 740),
-      Offset(352, 768),
+      Offset(464, 664),
+      Offset(512, 664),
     ],
     stationLabels: <String>[
-      'East Academic Gallery',
-      'Teacher\'s Corner Approach',
-      'Reviewer Vault Entrance',
-      'South Study Promenade',
-      'South Lobby Atrium',
-      'Quiet Reading Approach',
+      'Faculty Office • UCSP Desk',
+      'Faculty Office • UCSP Reading Side',
     ],
-    favoriteSeatPos: Offset(352, 828),
+    favoriteSeatPos: null,
     favoriteSeatFacing: AvatarFacing.down,
     walkingThoughts: <String>[
       '💭 [UCSP] Cultural Relativism means understanding a culture from its own context, not judging it! 🌍',
@@ -613,20 +595,14 @@ const List<AgencyPersonaSpec> kAgencyTeacherPersonas = <AgencyPersonaSpec>[
     communicationStyle:
         'Punchy, authoritative, and motivating English/Taglish mentorship that challenges students to aim for academic excellence.',
     patrolWaypoints: <Offset>[
-      Offset(540, 480),
-      Offset(768, 480),
-      Offset(980, 480),
-      Offset(980, 680),
-      Offset(540, 680),
+      Offset(832, 664),
+      Offset(880, 664),
     ],
     stationLabels: <String>[
-      'West Faculty Advisory Desk',
-      'Central Faculty Consultation Table',
-      'East Faculty Desk',
-      'Faculty Group Study Lounge',
-      'Faculty Reference Library',
+      'Faculty Office • Dr. Miriam Desk',
+      'Faculty Office • Advisory Side',
     ],
-    favoriteSeatPos: Offset(1180, 760),
+    favoriteSeatPos: null,
     favoriteSeatFacing: AvatarFacing.down,
     walkingThoughts: <String>[
       '💭 [PPG] Sovereignty resides in the people and all government authority emanates from them! ⚡',
@@ -657,158 +633,103 @@ const List<AgencyPersonaSpec> kAgencyTeacherPersonas = <AgencyPersonaSpec>[
   ),
 ];
 
-/// Roaming & Stationed Campus Staff NPCs (Receptionist Aiko, Shopkeeper Mina, DJ Rico, Park Keeper Mang Basyong,
-/// Classroom Adviser Ma'am Clara, Canteen Barista Chef Marco, Faculty Head Sir Dante) with autonomous movement!
+/// Cleanly stationed Campus Staff NPCs — ZERO NPC Teachers in Main Lobby (only Quest Giver Aiko)!
 const List<AgencyPersonaSpec> kAgencyStaffNpcPersonas = <AgencyPersonaSpec>[
   AgencyPersonaSpec(
     agentId: 'npc_receptionist',
-    name: 'Aiko (Lobbyist)',
+    name: 'Aiko',
     subjectCode: 'CAMPUS',
     fullSubjectTitle: 'MIS-SHS Campus Reception & Quest Desk',
-    roleBadge: 'Quest Desk ✨',
-    presetName: 'Lucy',
+    roleBadge: 'Quest Giver',
+    presetName: 'Amelia',
     room: LobbyRoomId.mainLobby,
-    accentColor: 0xFFF59E0B,
+    accentColor: 0xFFEAB308,
     identity: 'Campus Receptionist & Quest Coordinator.',
     personalityVibe: 'Cheerful, welcoming, and helpful.',
-    coreMission: 'Guide students to Quest Links, Subject Chests, and AI Teachers.',
+    coreMission: 'Guide students to Quest Activities and Campus Wings.',
     communicationStyle: 'Friendly campus guide.',
-    patrolWaypoints: <Offset>[
-      Offset(768, 134),
-      Offset(716, 134),
-      Offset(820, 134),
-    ],
-    stationLabels: <String>['Quest Counter Center', 'Quest Counter West', 'Quest Counter East'],
+    patrolWaypoints: <Offset>[Offset(768, 158)],
+    stationLabels: <String>['Quest Counter'],
     walkingThoughts: <String>[
-      '💭 Welcome to MIS-SHS! Talk to our walking AI Teachers for PKLP, PPG & UCSP!',
-      '💭 Check the Quest Counter for new Teacher Activity Links (+XP & Badges)! ✨',
+      'Check the Quest Counter for today\'s SHS Activities!',
     ],
     proximityGreetings: <String>[
-      '👋 Welcome to the Main Lobby! Tap the Quest Counter to view your enrolled Activity Links!',
+      'Welcome to MIS-SHS! Tap Interact to view your Quest Activities.',
     ],
     topicKnowledgeBase: <String, String>{},
     examTips: <String>[],
     realLifeExamples: <String>[],
   ),
   AgencyPersonaSpec(
-    agentId: 'npc_shopkeeper',
-    name: 'Mina (Shopkeeper)',
+    agentId: 'npc_teacher',
+    name: 'Sir Jim Mark',
     subjectCode: 'CAMPUS',
-    fullSubjectTitle: 'Campus Cosmetics & Classroom Table Decor Shop',
-    roleBadge: 'Campus Shop 🛍️',
-    presetName: 'Jenny',
-    room: LobbyRoomId.mainLobby,
-    accentColor: 0xFFF59E0B,
-    identity: 'Curator of Student Cosmetics & Classroom Table Space Decor.',
-    personalityVibe: 'Stylish, upbeat, and encouraging.',
-    coreMission: 'Help students exchange earned XP for outfits, hats, chairs, mini lights, and frames.',
-    communicationStyle: 'Warm shopkeeper.',
-    patrolWaypoints: <Offset>[
-      Offset(932, 136),
-      Offset(972, 136),
-      Offset(972, 224),
-      Offset(900, 224),
-      Offset(972, 224),
-    ],
-    stationLabels: <String>['Shop Counter', 'Table Decor Display', 'Cosmetics Rack'],
+    fullSubjectTitle: 'Faculty Office & Academic Advisory',
+    roleBadge: 'Faculty Head',
+    presetName: 'Edward',
+    room: LobbyRoomId.facultyRoom,
+    accentColor: 0xFF8B5CF6,
+    identity: 'Senior High School Faculty Adviser.',
+    personalityVibe: 'Dignified, encouraging, and scholarly.',
+    coreMission: 'Support students and manage SHS Reviewer & Quest links.',
+    communicationStyle: 'Warm faculty mentor.',
+    patrolWaypoints: <Offset>[Offset(1184, 230)],
+    stationLabels: <String>['Faculty Advisory Desk'],
     walkingThoughts: <String>[
-      '💭 New Classroom Table Decor in stock: Mini Lights 💡, Frames 🖼️, and Ergonomic Chairs 🪑!',
-      '💭 Earn XP from PKLP, PPG & UCSP AI Teachers to unlock items in the Campus Shop! 🛍️',
+      'Welcome to the Faculty Office! Consult any subject mentor.',
     ],
     proximityGreetings: <String>[
-      '👋 Hi there! Want to decorate your Personal Classroom Table or unlock a new outfit with XP?',
+      'Good day! Feel free to consult our subject mentors here.',
     ],
     topicKnowledgeBase: <String, String>{},
     examTips: <String>[],
     realLifeExamples: <String>[],
   ),
   AgencyPersonaSpec(
-    agentId: 'npc_radio_dj',
-    name: 'DJ Rico (Radio Base)',
+    agentId: 'npc_hotdog_vendor',
+    name: 'Kuya Jun',
     subjectCode: 'CAMPUS',
-    fullSubjectTitle: 'MIS-SHS Campus Radio Base (Powered by Radio Garden)',
-    roleBadge: 'Radio Garden 📻',
-    presetName: 'Alex',
-    room: LobbyRoomId.mainLobby,
-    accentColor: 0xFF10B981,
-    identity: 'Campus Radio DJ spinning Lofi Study Beats, Manila OPM, and Jazz.',
-    personalityVibe: 'Cool, musical, and upbeat.',
-    coreMission: 'Keep the campus energized with live Radio Garden streams (1h channel lock).',
-    communicationStyle: 'Smooth radio host.',
-    patrolWaypoints: <Offset>[
-      Offset(604, 136),
-      Offset(564, 136),
-      Offset(564, 224),
-      Offset(632, 224),
-      Offset(564, 224),
-    ],
-    stationLabels: <String>['Radio Turntable', 'Speaker Stack West', 'Radio Request Board'],
-    walkingThoughts: <String>[
-      '💭 🎵 Live on Campus Radio! Tune in to Lofi Study Beats or Manila OPM FM! 📻',
-      '💭 Remember: the campus radio station can be changed once every hour!',
-    ],
-    proximityGreetings: <String>[
-      '👋 Yo! Tap the Radio Base to play live study music or switch the campus station! 📻',
-    ],
-    topicKnowledgeBase: <String, String>{},
-    examTips: <String>[],
-    realLifeExamples: <String>[],
-  ),
-  AgencyPersonaSpec(
-    agentId: 'npc_park_keeper',
-    name: 'Mang Basyong (Park Guide)',
-    subjectCode: 'CAMPUS',
-    fullSubjectTitle: 'Campus Park & Koi Pond Groundskeeper',
-    roleBadge: 'Park Keeper 🌳',
+    fullSubjectTitle: 'Park Pinoy Hotdog Cart',
+    roleBadge: 'Hotdog Cart',
     presetName: 'Bob',
     room: LobbyRoomId.park,
-    accentColor: 0xFF10B981,
-    identity: 'Caretaker of the Campus Park trees, koi pond, and outdoor study benches.',
-    personalityVibe: 'Kind, grandfatherly, and nature-loving.',
-    coreMission: 'Keep the park peaceful for students studying PKLP and UCSP.',
-    communicationStyle: 'Warm Taglish.',
-    patrolWaypoints: <Offset>[
-      Offset(768, 288),
-      Offset(520, 340),
-      Offset(1020, 340),
-    ],
-    stationLabels: <String>['Koi Pond North', 'West Shade Trees', 'East Flower Garden'],
+    accentColor: 0xFFEF4444,
+    identity: 'Friendly campus street-food hotdog cart vendor.',
+    personalityVibe: 'Jolly and welcoming.',
+    coreMission: 'Serve sizzling Pinoy red hotdogs and waffle dogs in the Park.',
+    communicationStyle: 'Warm Taglish street vendor.',
+    patrolWaypoints: <Offset>[Offset(348, 404)],
+    stationLabels: <String>['Pinoy Hotdog Cart'],
     walkingThoughts: <String>[
-      '💭 Kay ganda ng panahon! Pwede kayong umupo o umidlip sa mga bangko sa Park 🌳',
-      '💭 Nandito sina Prop. Bonifacio (PKLP) at Prof. Randolf (UCSP) na naglalakad sa Park!',
+      'Mainit na Hotdog on Stick at Cheese Footlong!',
     ],
     proximityGreetings: <String>[
-      '👋 Magandang araw, anak! Magpahinga o mag-group study kayo dito sa Campus Park!',
+      'Bili na! Freshly grilled Pinoy Hotdog at Waffle Dog!',
     ],
     topicKnowledgeBase: <String, String>{},
     examTips: <String>[],
     realLifeExamples: <String>[],
   ),
   AgencyPersonaSpec(
-    agentId: 'npc_classroom_adviser',
-    name: "Ma'am Clara (Adviser)",
+    agentId: 'npc_palamig_vendor',
+    name: 'Ate Lorna',
     subjectCode: 'CAMPUS',
-    fullSubjectTitle: 'SHS Homeroom & Classroom Table Coordinator',
-    roleBadge: 'Homeroom 🏫',
-    presetName: 'Molly',
-    room: LobbyRoomId.classroom,
-    accentColor: 0xFFF59E0B,
-    identity: 'SHS Homeroom Adviser overseeing student desks and classroom recitations.',
-    personalityVibe: 'Caring, organized, and proud of her students.',
-    coreMission: 'Help students find their Personal Classroom Table and Group Study seats.',
-    communicationStyle: 'Supportive homeroom teacher.',
-    patrolWaypoints: <Offset>[
-      Offset(752, 224),
-      Offset(560, 280),
-      Offset(960, 280),
-    ],
-    stationLabels: <String>['Teacher Podium', 'Row 1 West Aisle', 'Row 1 East Aisle'],
+    fullSubjectTitle: 'Park Samalamig & Palamig Cart',
+    roleBadge: 'Palamig Cart',
+    presetName: 'Lucy',
+    room: LobbyRoomId.park,
+    accentColor: 0xFF0EA5E9,
+    identity: 'Cheerful campus palamig & cooler vendor.',
+    personalityVibe: 'Sweet and energetic.',
+    coreMission: 'Serve ice-cold Sago\'t Gulaman and Buko Pandan in the Park.',
+    communicationStyle: 'Warm Taglish.',
+    patrolWaypoints: <Offset>[Offset(1188, 404)],
+    stationLabels: <String>['Palamig Cart'],
     walkingThoughts: <String>[
-      '💭 Your Personal Classroom Table is in Row 1 Center-Left (📌 Marked with your name)!',
-      '💭 Only you can sit on and decorate your Personal Table — or join classmates at Row 3 Group Study!',
+      'Malamig na Sago\'t Gulaman at Buko Pandan!',
     ],
     proximityGreetings: <String>[
-      '👋 Welcome to class! Sit at your Personal Table in Row 1 or talk to Sen. Tañada (PPG)!',
+      'Palamig muna! Sago\'t Gulaman, Buko Pandan, o Calamansi?',
     ],
     topicKnowledgeBase: <String, String>{},
     examTips: <String>[],
@@ -816,59 +737,74 @@ const List<AgencyPersonaSpec> kAgencyStaffNpcPersonas = <AgencyPersonaSpec>[
   ),
   AgencyPersonaSpec(
     agentId: 'npc_canteen_barista',
-    name: 'Chef Marco (Barista)',
+    name: 'Chef Marco',
     subjectCode: 'CAMPUS',
-    fullSubjectTitle: 'SHS Canteen Merienda & Café Bar',
-    roleBadge: 'Canteen Café ☕',
+    fullSubjectTitle: 'Cafeteria Meals & Drinks Counter',
+    roleBadge: 'Food Counter',
     presetName: 'Adam',
     room: LobbyRoomId.canteen,
     accentColor: 0xFFF97316,
-    identity: 'Head Barista & Chef of the SHS Student Canteen.',
-    personalityVibe: 'Energetic, hospitable, and food-loving.',
-    coreMission: 'Keep students fueled with milktea, calamansi coolers, and steamed siomai.',
+    identity: 'Head Chef of the MIS-SHS Cafeteria.',
+    personalityVibe: 'Energetic and hospitable.',
+    coreMission: 'Serve fresh campus meals, snacks, and drinks.',
     communicationStyle: 'Cheerful chef.',
-    patrolWaypoints: <Offset>[
-      Offset(1080, 220),
-      Offset(940, 220),
-      Offset(1180, 220),
-    ],
-    stationLabels: <String>['Espresso Bar', 'Merienda Counter West', 'Pastry Counter East'],
+    patrolWaypoints: <Offset>[Offset(368, 178)],
+    stationLabels: <String>['Cafeteria Food Counter'],
     walkingThoughts: <String>[
-      '💭 Fresh Milktea 🧋, Calamansi Cooler 🥤 & Siomai 🥟 ready at the Canteen Vending Bar!',
-      '💭 Gat Mabini (PKLP AI Teacher) is walking around the dining tables — say hi!',
+      'Fresh Adobo bowls, Siomai, and Milktea at the Food Counter!',
     ],
     proximityGreetings: <String>[
-      '👋 Order up! Grab a brain-boosting snack and sit with friends at the Canteen Group Study Booths!',
+      'Order up! Grab a campus meal or cold drink!',
     ],
     topicKnowledgeBase: <String, String>{},
     examTips: <String>[],
     realLifeExamples: <String>[],
   ),
   AgencyPersonaSpec(
-    agentId: 'npc_faculty_coordinator',
-    name: 'Sir Dante (Head Adviser)',
+    agentId: 'npc_shopkeeper',
+    name: 'Mina',
     subjectCode: 'CAMPUS',
-    fullSubjectTitle: 'Faculty Consultation & Academic Records Coordinator',
-    roleBadge: 'Faculty Head 🎓',
-    presetName: 'Ash',
-    room: LobbyRoomId.facultyRoom,
+    fullSubjectTitle: 'Cafeteria Wardrobe Boutique',
+    roleBadge: 'Wardrobe',
+    presetName: 'Jenny',
+    room: LobbyRoomId.canteen,
     accentColor: 0xFFA855F7,
-    identity: 'Senior Academic Coordinator in the Faculty Room.',
-    personalityVibe: 'Dignified, encouraging, and scholarly.',
-    coreMission: 'Coordinate academic consultations alongside Dr. Miriam (PPG & UCSP).',
-    communicationStyle: 'Mentoring faculty head.',
-    patrolWaypoints: <Offset>[
-      Offset(752, 268),
-      Offset(420, 268),
-      Offset(1080, 268),
-    ],
-    stationLabels: <String>['Central Faculty Desk', 'West Advisory Desk', 'East Advisory Desk'],
+    identity: 'Campus Wardrobe Stylist.',
+    personalityVibe: 'Stylish and upbeat.',
+    coreMission: 'Help students unlock outfits, hairstyles, hats & bags with XP.',
+    communicationStyle: 'Friendly stylist.',
+    patrolWaypoints: <Offset>[Offset(1184, 178)],
+    stationLabels: <String>['Wardrobe Boutique'],
     walkingThoughts: <String>[
-      '💭 Dr. Miriam is patrolling the Faculty Room for PPG & UCSP consultations!',
-      '💭 Feel free to use the Faculty Seminar Lounge on the south-east rug for peer study!',
+      'Upgrade your avatar look at the Wardrobe Boutique!',
     ],
     proximityGreetings: <String>[
-      '👋 Welcome to the Faculty Room! Consult with Dr. Miriam or review your progress anytime.',
+      'Hi! Ready to try a new outfit, hairstyle, or hat?',
+    ],
+    topicKnowledgeBase: <String, String>{},
+    examTips: <String>[],
+    realLifeExamples: <String>[],
+  ),
+  AgencyPersonaSpec(
+    agentId: 'npc_desk_crafter',
+    name: 'Kuya Ben',
+    subjectCode: 'CAMPUS',
+    fullSubjectTitle: 'Cafeteria Desk Upgrades Workshop',
+    roleBadge: 'Desk Upgrades',
+    presetName: 'Ash',
+    room: LobbyRoomId.canteen,
+    accentColor: 0xFFEAB308,
+    identity: 'Master Classroom Desk Crafter.',
+    personalityVibe: 'Crafty and helpful.',
+    coreMission: 'Craft chairs, desk mats, lamps, frames & props for Grade 11/12 desks.',
+    communicationStyle: 'Friendly craftsman.',
+    patrolWaypoints: <Offset>[Offset(1152, 498)],
+    stationLabels: <String>['Desk Workshop'],
+    walkingThoughts: <String>[
+      'Upgrade your Grade 11 or Grade 12 desk design here!',
+    ],
+    proximityGreetings: <String>[
+      'Want a gaming chair, desk lamp, or bonsai for your classroom desk?',
     ],
     topicKnowledgeBase: <String, String>{},
     examTips: <String>[],
@@ -1099,10 +1035,27 @@ class LobbyAgencyAgentsService extends ChangeNotifier {
               }
             } else {
               final dir = toTarget / dist;
-              state.currentPos = state.currentPos + dir * step;
-              state.facing = _facingFromDelta(dir, state.facing);
-              state.activityState = AgencyAgentActivityState.walking;
-              state.restState = PlayerRestState.none;
+              final candidatePos = state.currentPos + dir * step;
+              // Enforce >= 64px agent-to-agent separation so NPCs NEVER clump on one tile!
+              var tooCloseToOtherAgent = false;
+              for (final other in _states.values) {
+                if (identical(other, state) || other.spec.room != room) {
+                  continue;
+                }
+                if ((candidatePos - other.currentPos).distance < 64.0) {
+                  tooCloseToOtherAgent = true;
+                  break;
+                }
+              }
+              if (tooCloseToOtherAgent) {
+                state.activityState = AgencyAgentActivityState.inspecting;
+                state.stateTimerSec = 1.6;
+              } else {
+                state.currentPos = candidatePos;
+                state.facing = _facingFromDelta(dir, state.facing);
+                state.activityState = AgencyAgentActivityState.walking;
+                state.restState = PlayerRestState.none;
+              }
             }
           }
         }

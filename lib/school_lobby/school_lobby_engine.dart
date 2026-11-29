@@ -9,6 +9,7 @@ import 'lobby_data_service.dart';
 import 'lobby_presence_service.dart';
 import 'lobby_shop_service.dart';
 import 'pixelfx_engine.dart';
+import 'school_lobby_atmosphere.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
 import 'spritecast_engine.dart';
@@ -331,6 +332,11 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
   final Map<LobbyRoomId, int> roomOccupancyCounts;
   final List<InteractiveZone>? precomputedActiveZones;
   final String? localAssignedDeskSpotId;
+  final double worldTimeSec;
+  final CampusDaylightState? daylightState;
+  final PlayerSportActivity playerSportActivity;
+  final int playerSportSide;
+  final String? playerTreatId;
 
   const SchoolLobbyCanvasPainter({
     super.repaint,
@@ -362,7 +368,23 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     this.roomOccupancyCounts = const {},
     this.precomputedActiveZones,
     this.localAssignedDeskSpotId,
+    this.worldTimeSec = 0.0,
+    this.daylightState,
+    this.playerSportActivity = PlayerSportActivity.none,
+    this.playerSportSide = 0,
+    this.playerTreatId,
   });
+
+  CampusDaylightState get _effectiveDaylight =>
+      daylightState ??
+      CampusDaylightState.resolve(
+        mode: isDarkMode
+            ? CampusDaylightMode.forceNight
+            : CampusDaylightMode.forceDay,
+      );
+
+  double get _effectiveTimeSec =>
+      worldTimeSec > 0.0 ? worldTimeSec : animTick * 0.096;
 
   List<InteractiveZone> get _resolvedActiveZones =>
       precomputedActiveZones ??
@@ -372,46 +394,71 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         localAssignedDeskSpotId: localAssignedDeskSpotId,
       );
 
-  /// Maps every claimed/assigned Classroom personal desk (`spotId`) to its owner's
-  /// SpriteCast [LobbyTableDecorConfig] and nameplate—rendering BOTH the local student
-  /// AND every online classmate on their own distinct desk!
+  /// Maps every claimed Grade 11 or Grade 12 Classroom Desk (`spotId`) to its owner's
+  /// SpriteCast [LobbyTableDecorConfig] and compact nameplate — merging:
+  /// 1. Persistent Google Sheets `"Classroom Desks"` registry (visible even if owner is in another room or offline!)
+  /// 2. Live online classmates across ALL campus rooms (`LobbyPresenceService.instance.allRemotePlayers`)
+  /// 3. Local student's explicitly claimed desk (`localAssignedDeskSpotId`)
   Map<String, ({LobbyTableDecorConfig decor, String label, bool isLocal})>
       _resolvedClassroomDeskOwners() {
     final map = <String,
         ({LobbyTableDecorConfig decor, String label, bool isLocal})>{};
-    if (currentRoom != LobbyRoomId.classroom) return map;
+    if (!currentRoom.isClassroom) return map;
 
-    // 1. Online classmates' personal desks (synced via LobbyPresenceService)
-    for (final rp in remotePlayers) {
-      if (rp.isFaculty) continue;
-      final spotId = rp.deskSpotId ??
-          assignedClassroomDeskSpotIdForStudent(rp.userId);
-      final geo = classroomDeskGeometryForSpotId(spotId);
-      if (geo == null) continue;
-      final first = rp.nickname.trim().isEmpty
-          ? 'Classmate'
-          : rp.nickname.trim().split(' ').first;
-      map[spotId] = (
-        decor: rp.tableDecor,
-        label: '$first • #${geo.deskNumber}',
+    // 1. Persistent Classroom Desk Registry (survives room changes & offline peers!)
+    final registry = LobbyDataService.instance.claimedDesksBySpotId;
+    for (final entry in registry.values) {
+      final geo = classroomDeskGeometryForSpotId(entry.deskSpotId);
+      if (geo == null || geo.room != currentRoom) continue;
+      final first = entry.nickname.trim().isEmpty
+          ? 'Student'
+          : entry.nickname.trim().split(' ').first;
+      map[geo.spotId] = (
+        decor: entry.decor,
+        label: '$first #${geo.deskNumber}',
         isLocal: false,
       );
     }
 
-    // 2. Local student's personal desk (always wins on local view)
+    // 2. Live multiplayer peers across ALL rooms (not just currentRoom!)
+    final allPeers = <RemoteLobbyPlayer>[
+      ...LobbyPresenceService.instance.allRemotePlayers,
+      ...remotePlayers,
+    ];
+    for (final rp in allPeers) {
+      if (rp.isFaculty) continue;
+      final normSpot = normalizeLegacyDeskSpotId(rp.deskSpotId);
+      if (normSpot == null) continue;
+      final geo = classroomDeskGeometryForSpotId(normSpot);
+      if (geo == null || geo.room != currentRoom) continue;
+      final first = rp.nickname.trim().isEmpty
+          ? 'Classmate'
+          : rp.nickname.trim().split(' ').first;
+      map[geo.spotId] = (
+        decor: rp.tableDecor,
+        label: '$first #${geo.deskNumber}',
+        isLocal: false,
+      );
+    }
+
+    // 3. Local student's explicitly claimed personal desk (never clobbers others if unclaimed!)
     if (!isFaculty) {
-      final mySpotId =
-          localAssignedDeskSpotId ?? kLocalPlayerClassroomDeskSpotId;
-      final myGeo = classroomDeskGeometryForSpotId(mySpotId);
-      if (myGeo != null) {
-        final first = playerName.trim().isEmpty
-            ? 'Your'
-            : "${playerName.trim().split(' ').first}'s";
-        map[mySpotId] = (
-          decor: LobbyDataService.instance.progress.tableDecor,
-          label: '★ $first Desk #${myGeo.deskNumber}',
-          isLocal: true,
-        );
+      final mySpotId = normalizeLegacyDeskSpotId(
+        localAssignedDeskSpotId ??
+            LobbyDataService.instance.progress.assignedDeskSpotId,
+      );
+      if (mySpotId != null) {
+        final myGeo = classroomDeskGeometryForSpotId(mySpotId);
+        if (myGeo != null && myGeo.room == currentRoom) {
+          final first = playerName.trim().isEmpty
+              ? 'Your'
+              : "${playerName.trim().split(' ').first}'s";
+          map[myGeo.spotId] = (
+            decor: LobbyDataService.instance.progress.tableDecor,
+            label: '★ $first #${myGeo.deskNumber}',
+            isLocal: true,
+          );
+        }
       }
     }
     return map;
@@ -454,10 +501,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     // 6a. Furniture pieces (non-rug) — y-sorted by the bottom base of each sprite
     for (final piece in roomPieces) {
       if (piece.isFloorRug) continue;
-      // In the Classroom, skip the static default TinyFloor chair sprite at any
-      // personal desk owned by a student so our SpriteCast split-layer chair
-      // (`seat.py` base + foreground backrest) replaces it with zero ghosting!
-      if (currentRoom == LobbyRoomId.classroom &&
+      if (currentRoom.isClassroom &&
           piece.spriteKey.startsWith('chair-') &&
           classroomDeskOwners.isNotEmpty) {
         var replacedByCustomChair = false;
@@ -485,21 +529,23 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       );
     }
 
-    // 6a-2. SpriteCast Personal Classroom Desks & `seat.py` Split-Layer Chairs!
-    if (currentRoom == LobbyRoomId.classroom) {
-      for (final geo in kClassroomDeskGeometries) {
+    // 6a-2. SpriteCast Personal Classroom Desks & Split-Layer Chairs (Grade 11 & Grade 12)!
+    if (currentRoom.isClassroom) {
+      final daylight = _effectiveDaylight;
+      for (final geo in deskGeometriesForRoom(currentRoom)) {
         final owner = classroomDeskOwners[geo.spotId];
         if (owner == null) {
-          // Subtle unclaimed desk tag so students know they can claim any open desk
-          drawables.add(
-            _YSortedDrawable(
-              sortY: geo.deskRect.bottom + 2.0,
-              draw: (c) => _drawOpenDeskSeatTag(c, geo),
-            ),
-          );
+          // Only show subtle claim tag when player walks right next to an open desk!
+          if (highlightedZone?.restSpotId == geo.spotId) {
+            drawables.add(
+              _YSortedDrawable(
+                sortY: geo.deskRect.bottom + 2.0,
+                draw: (c) => _drawOpenDeskSeatTag(c, geo),
+              ),
+            );
+          }
           continue;
         }
-        // Tabletop SpriteCast pixel props, mat, stepped light pool & owner nameplate
         drawables.add(
           _YSortedDrawable(
             sortY: geo.deskRect.bottom + 4.0,
@@ -511,11 +557,10 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
               isLocalOwner: owner.isLocal,
               px: 1.9,
               animTick: animTick,
-              isDarkMode: isDarkMode,
+              isDarkMode: daylight.isNight,
             ),
           ),
         );
-        // Chair Base & Seat Cushion (UNDER seated student)
         drawables.add(
           _YSortedDrawable(
             sortY: geo.chairCenter.dy - 4.0,
@@ -527,7 +572,6 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
             ),
           ),
         );
-        // Chair Sculpted Backrest Front Piece (`seat.py` — OVER seated student at y+38)
         drawables.add(
           _YSortedDrawable(
             sortY: geo.chairCenter.dy + 44.0,
@@ -537,6 +581,38 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
               chairStyle: owner.decor.chairStyle,
               px: 2.0,
               animTick: animTick,
+            ),
+          ),
+        );
+      }
+    }
+
+    // 6a-3. Campus Park Animated Swaying Trees & Street Vendor Carts (Hotdog & Palamig)!
+    if (currentRoom == LobbyRoomId.park) {
+      final tSec = _effectiveTimeSec;
+      final nFactor = _effectiveDaylight.nightFactor;
+      for (final tree in kParkSwayingTrees) {
+        drawables.add(
+          _YSortedDrawable(
+            sortY: tree.basePos.dy,
+            draw: (c) => SchoolLobbyAtmospherePainter.paintParkSwayingTree(
+              c,
+              tree: tree,
+              timeSec: tSec,
+              nightFactor: nFactor,
+            ),
+          ),
+        );
+      }
+      for (final cart in kParkVendorCarts) {
+        drawables.add(
+          _YSortedDrawable(
+            sortY: cart.center.dy + 16.0,
+            draw: (c) => SchoolLobbyAtmospherePainter.paintParkVendorCart(
+              c,
+              cart: cart,
+              timeSec: tSec,
+              nightFactor: nFactor,
             ),
           ),
         );
@@ -581,11 +657,14 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       }
     }
 
-    // 6d. Subject-Labeled Large Treasure Chests (in Main Lobby)
-    if (currentRoom == LobbyRoomId.mainLobby) {
-      for (var i = 0; i < subjectChests.length; i++) {
-        final chest = subjectChests[i];
-        final pos = subjectChestPosition(i);
+    // 6d. Subject-Labeled Reviewer Chests (inside Grade 11 Classroom & Grade 12 Classroom!)
+    if (currentRoom.isClassroom) {
+      final targetGrade = currentRoom.classroomGradeLevel;
+      final roomChests =
+          subjectChests.where((c) => c.gradeLevel == targetGrade).toList();
+      for (var i = 0; i < roomChests.length; i++) {
+        final chest = roomChests[i];
+        final pos = classroomSubjectChestPosition(i);
         final isHighlighted =
             highlightedZone?.id == 'subject_chest_${chest.id}';
         drawables.add(
@@ -602,7 +681,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       }
     }
 
-    // 6d-2. Walking & Talking AI Subject Teachers (`PKLP`, `PPG`, `UCSP`) across ALL 5 rooms!
+    // 6d-2. AI Subject Teachers (stationed cleanly in Faculty Office)
     final activeZones = _resolvedActiveZones;
     for (final zone in activeZones) {
       if (zone.kind != InteractiveZoneKind.smallMysteryChest) continue;
@@ -625,7 +704,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       );
     }
 
-    // 6e. Player Avatar + Rest Pose (Sit/Nap/Sleep on furniture cushion) + Floating Nameplate + Thought Bubble
+    // 6e. Player Avatar + Rest/Sports Pose + Held Street-Food/Cafeteria Prop + Nameplate
     drawables.add(
       _YSortedDrawable(
         sortY: playerRestState.isResting
@@ -639,6 +718,16 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     for (final item in drawables) {
       item.draw(canvas);
     }
+
+    // 7. Device-Clock Auto-Nighttime / Dawn / Sunset Subtractive Lightmap + Warm Lamp Bloom + Park Fireflies!
+    SchoolLobbyAtmospherePainter.paintCampusAtmosphereLighting(
+      canvas,
+      roomBounds: currentRoom.roomBounds,
+      room: currentRoom,
+      daylight: _effectiveDaylight,
+      playerPos: playerPos,
+      timeSec: _effectiveTimeSec,
+    );
 
     canvas.restore();
   }
@@ -665,8 +754,9 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       Paint()..color = Colors.black.withOpacity(0.65),
     );
 
-    // 1. Tile the entire room floor directly from `assets.floorSheet` (`floor-sheet.png`)
-    // using TinyFloor's exact `FLOORS`, `MORE_FLOORS`, and `GROUNDS` tile coordinates (`shell.ts`)!
+    // 1. Tile the room floor cleanly with a harmonized warm campus palette across all 9 rooms!
+    final daylight = _effectiveDaylight;
+    final tSec = _effectiveTimeSec;
     for (var r = 2; r < kLobbyRows; r++) {
       for (var c = 0; c < kLobbyCols; c++) {
         final dst =
@@ -674,33 +764,32 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         int tileId;
         switch (currentRoom) {
           case LobbyRoomId.park:
-            // TinyFloor `GROUND_TILES.grass`: row 18, 8 seamless grass variations
             final grassVar = ((r * 7 + c * 13 + (r * c)) & 0x7fffffff) % 8;
             tileId = 18 * 16 + grassVar + 1;
             break;
           case LobbyRoomId.classroom:
-            // Front Lecture Stage (`r: 3..7, c: 8..39`) uses `oak` (`242`), main floor uses `plank` (`108` / `92` shadow)
-            if (r >= 3 && r <= 7 && c >= 8 && c <= 39) {
-              tileId = 242; // `oak`
+          case LobbyRoomId.grade12Classroom:
+            if (r >= 3 && r <= 6 && c >= 6 && c <= 38) {
+              tileId = 242; // warm oak teaching stage
             } else {
-              tileId = r == 2 ? 92 : 108; // `plank` with top wall shadow
+              tileId = r == 2 ? 92 : 108; // warm school wood plank
             }
             break;
           case LobbyRoomId.canteen:
-            // Canteen uses checkered `tile` (`172` / `156` shadow) & warm `rose` (`282`) in dining zones
-            tileId = r == 2 ? 156 : 172;
+            tileId = r == 2 ? 156 : 172; // clean cafeteria terrazzo tile
             break;
           case LobbyRoomId.facultyRoom:
-            // Faculty Room uses warm `oak` (`242`) with `mauve` (`207`) executive center carpet
-            if (r >= 8 && r <= 18 && c >= 10 && c <= 37) {
-              tileId = 207;
-            } else {
-              tileId = r == 2 ? 95 : 242;
-            }
+            tileId = r == 2 ? 95 : 242; // executive warm oak
+            break;
+          case LobbyRoomId.sportsComplex:
+            tileId = 242; // polished gymnasium maple hardwood
+            break;
+          case LobbyRoomId.academicHallway:
+          case LobbyRoomId.southPromenade:
+            tileId = 246; // bright sandstone terrazzo hallway tile
             break;
           case LobbyRoomId.mainLobby:
-            // Main Lobby uses warm `plank-light` (`111` / `95` shadow) and `cream` (`246`)
-            tileId = r == 2 ? 95 : 111;
+            tileId = r == 2 ? 95 : 111; // warm cream atrium plank
             break;
         }
         canvas.drawImageRect(
@@ -712,246 +801,208 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       }
     }
 
-    // Subtle dark-mode night tint over the floor tiles while preserving pixel texture
-    if (isDarkMode) {
-      canvas.drawRect(
-        const Rect.fromLTWH(0, 64, kLobbyWorldWidth, kLobbyWorldHeight - 64),
-        Paint()..color = const Color(0xFF090E1A).withOpacity(0.46),
-      );
-    }
-
-    // 2. Room-specific architectural zones (Sanctuary border, Park Koi Pond, Classroom Stage trim)
+    // 2. Room-specific architectural features (harmonized colors — NO neon clutter!)
     if (currentRoom == LobbyRoomId.mainLobby) {
-      // Bulletin Board Reading Wing tint
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(44, 92, 460, 172),
-          const Radius.circular(10),
-        ),
-        Paint()
-          ..color =
-              const Color(0xFF38BDF8).withOpacity(isDarkMode ? 0.14 : 0.10),
+      // Subtle inlaid golden school crest medallion at spawn center
+      canvas.drawCircle(
+        kPlayerSpawnPoint,
+        54,
+        Paint()..color = const Color(0xFFD97706).withValues(alpha: 0.14),
       );
-
-      // Reviewer Treasure Corner Sanctuary Floor (Expanded Bottom-Right Wing)
-      final sanctuaryRect = RRect.fromRectAndRadius(
-        const Rect.fromLTWH(880, 460, 580, 560),
-        const Radius.circular(14),
-      );
-      canvas.drawRRect(
-        sanctuaryRect,
+      canvas.drawCircle(
+        kPlayerSpawnPoint,
+        54,
         Paint()
-          ..color =
-              const Color(0xFF3B1D5E).withOpacity(isDarkMode ? 0.34 : 0.18),
-      );
-      canvas.drawRRect(
-        sanctuaryRect,
-        Paint()
-          ..color = const Color(0xFFF59E0B).withOpacity(0.75)
+          ..color = const Color(0xFFD97706).withValues(alpha: 0.42)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4,
+          ..strokeWidth = 2.0,
       );
     } else if (currentRoom == LobbyRoomId.park) {
-      // Sparkling Central Park Koi Pond (`x: 640..896, y: 420..600`)
-      final pondRect = RRect.fromRectAndRadius(
-        const Rect.fromLTWH(640, 420, 256, 180),
-        const Radius.circular(36),
+      // Animated Park Stone Fountain + 9 Swimming Koi Fishes + Cafeteria Building Entrance!
+      SchoolLobbyAtmospherePainter.paintParkFountainAndFishes(
+        canvas,
+        timeSec: tSec,
+        nightFactor: daylight.nightFactor,
       );
-      canvas.drawRRect(
-        pondRect.inflate(8),
-        Paint()..color = const Color(0xFF78716C),
+      SchoolLobbyAtmospherePainter.paintParkCafeteriaFacade(
+        canvas,
+        nightFactor: daylight.nightFactor,
       );
-      canvas.drawRRect(
-        pondRect,
-        Paint()
-          ..color =
-              isDarkMode ? const Color(0xFF0369A1) : const Color(0xFF0EA5E9),
+    } else if (currentRoom == LobbyRoomId.sportsComplex) {
+      // Collect active sports across local + remote players so rally balls animate live!
+      final activeSports = <PlayerSportActivity>{};
+      if (playerSportActivity.isPlaying) {
+        activeSports.add(playerSportActivity);
+      }
+      for (final rp in remotePlayers) {
+        final s = PlayerSportActivity.fromWire(rp.sportActivityId);
+        if (s.isPlaying) activeSports.add(s);
+      }
+      SchoolLobbyAtmospherePainter.paintSportsComplexCourts(
+        canvas,
+        timeSec: tSec,
+        isNight: daylight.isNight,
+        activeSports: activeSports,
       );
-      // Lily pads & animated water ripples
-      final ripple = 2.0 * math.sin(animTick * 0.35);
-      canvas.drawCircle(
-        const Offset(710, 485),
-        14,
-        Paint()..color = const Color(0xFF22C55E),
+    } else if (currentRoom == LobbyRoomId.southPromenade) {
+      SchoolLobbyAtmospherePainter.paintSouthPromenadeWindows(
+        canvas,
+        daylight: daylight,
       );
-      canvas.drawCircle(
-        const Offset(820, 540),
-        12,
-        Paint()..color = const Color(0xFF16A34A),
-      );
-      canvas.drawCircle(
-        const Offset(768, 510),
-        22 + ripple,
-        Paint()
-          ..color = Colors.white.withOpacity(0.28)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6,
-      );
-    } else if (currentRoom == LobbyRoomId.classroom) {
-      // Elevated Front Wooden Teaching Stage border
+    } else if (currentRoom.isClassroom) {
+      // Subtle warm wood trim for front teaching stage & East Reviewer Alcove
       final stageRect = RRect.fromRectAndRadius(
-        const Rect.fromLTWH(256, 96, 1024, 152),
-        const Radius.circular(10),
+        const Rect.fromLTWH(192, 96, 1024, 104),
+        const Radius.circular(8),
       );
       canvas.drawRRect(
         stageRect,
         Paint()
-          ..color = const Color(0xFFF59E0B).withOpacity(0.65)
+          ..color = const Color(0xFFB45309).withValues(alpha: 0.45)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5,
+          ..strokeWidth = 2.0,
+      );
+      final alcoveRect = RRect.fromRectAndRadius(
+        const Rect.fromLTWH(1196, 196, 148, 676),
+        const Radius.circular(10),
+      );
+      canvas.drawRRect(
+        alcoveRect,
+        Paint()..color = const Color(0xFF78350F).withValues(alpha: 0.12),
       );
     }
 
-    // 3. Render Guided Walk Paths (`walkPathsForRoom(currentRoom)`) with `floor-sheet.png` tiles + directional arrows!
+    // 3. Render Guided Walk Paths (`walkPathsForRoom(currentRoom)`)
     _paintGuidedWalkPaths(canvas, pixelPaint);
 
-    // 3b. SpriteCast Ground Detailing (`ground.py` meadow tufts/wildflowers/sunk rain puddles
-    //     in the Campus Courtyard, and stepped sunlit window shafts in indoor campus rooms!)
+    // 3b. Meadow tufts in Park & sunlit/moonlit window shafts in indoor rooms
     if (currentRoom == LobbyRoomId.park) {
       final pathExclusions = <Rect>[
         ...walkPathsForRoom(currentRoom).map((w) => w.rect),
-        const Rect.fromLTWH(618, 398, 300, 224), // Central Koi Pond exclusion
+        const Rect.fromLTWH(620, 380, 296, 200),
+        const Rect.fromLTWH(568, 864, 400, 120),
       ];
       SpriteCastEngine.drawSpriteCastMeadowDetails(
         canvas,
-        const Rect.fromLTWH(32, 96, kLobbyWorldWidth - 64, kLobbyWorldHeight - 128),
+        const Rect.fromLTWH(
+            128, 96, kLobbyWorldWidth - 256, kLobbyWorldHeight - 160),
         animTick: animTick,
-        isDarkMode: isDarkMode,
+        isDarkMode: daylight.isNight,
         excludedPaths: pathExclusions,
       );
-    } else {
-      // Stepped daylight/moonlight shafts beneath north-wall windows
-      final windowSunXs = currentRoom == LobbyRoomId.classroom
-          ? const <double>[134, 412, 1020, 1320]
-          : (currentRoom == LobbyRoomId.canteen
-              ? const <double>[520, 1040]
-              : const <double>[220, 740, 1220]);
+    } else if (currentRoom != LobbyRoomId.southPromenade) {
+      final windowSunXs = currentRoom.isClassroom
+          ? const <double>[210, 360, 1100, 1250]
+          : (currentRoom == LobbyRoomId.academicHallway
+              ? const <double>[210, 850, 1170]
+              : const <double>[270, 520, 980, 1200]);
+      final sunY = currentRoom == LobbyRoomId.academicHallway ? 248.0 : 68.0;
       for (final wx in windowSunXs) {
         SpriteCastEngine.drawSteppedWindowSunbeam(
           canvas,
-          Offset(wx, 68),
-          width: 78,
-          length: 118,
-          isDarkMode: isDarkMode,
+          Offset(wx, sunY),
+          width: 74,
+          length: 108,
+          isDarkMode: daylight.isNight,
         );
       }
     }
 
-    // 4. Night / Dark Mode warm ambient light pools
-    if (isDarkMode) {
-      final glowCenters = <Offset>[
-        const Offset(768, 220),
-        const Offset(420, 620),
-        const Offset(1140, 620),
-        playerPos,
-      ];
-      for (final center in glowCenters) {
-        final radius = center == playerPos ? 140.0 : 220.0;
-        final shader = ui.Gradient.radial(
-          center,
-          radius,
-          [
-            const Color(0xFFFBBF24).withOpacity(0.16),
-            const Color(0xFFF59E0B).withOpacity(0.05),
-            Colors.transparent,
-          ],
-          const [0.0, 0.55, 1.0],
-        );
-        canvas.drawCircle(center, radius, Paint()..shader = shader);
-      }
-    }
-
-    // 5. Render 3/4-Perspective Top Wall (`WALL_HEIGHT = 82`) using TinyFloor `WALLS` tiles from `floor-sheet.png`
-    int wallUpperTile = 178; // `lavender` upper
-    int wallLowerTile = 194; // `lavender` lower
+    // 5. Render 3/4-Perspective Top Wall using harmonized stone/brick/plaster tiles
+    int wallUpperTile = 114; // warm sandstone/grey upper
+    int wallLowerTile = 130; // warm sandstone/grey lower
     if (currentRoom == LobbyRoomId.canteen) {
-      wallUpperTile = 146; // `brick` upper
-      wallLowerTile = 162; // `brick` lower
-    } else if (currentRoom == LobbyRoomId.facultyRoom) {
-      wallUpperTile = 114; // `grey` upper
-      wallLowerTile = 130; // `grey` lower
-    } else if (currentRoom == LobbyRoomId.classroom) {
-      wallUpperTile = 82; // `lavender-pattern` upper
-      wallLowerTile = 98; // `lavender-pattern` lower
+      wallUpperTile = 146; // cozy cafeteria brick upper
+      wallLowerTile = 162; // cozy cafeteria brick lower
+    } else if (currentRoom.isClassroom) {
+      wallUpperTile = 82; // classroom wall upper
+      wallLowerTile = 98; // classroom wall lower
     }
 
+    final bounds = currentRoom.roomBounds;
+    final wallTopY = (bounds.top - 66).clamp(14.0, 240.0);
     if (currentRoom == LobbyRoomId.park) {
       canvas.drawRect(
-        const Rect.fromLTWH(0, 14, kLobbyWorldWidth, 68),
+        Rect.fromLTWH(bounds.left, wallTopY, bounds.width, 68),
         Paint()
-          ..color =
-              isDarkMode ? const Color(0xFF143325) : const Color(0xFF3F6212),
+          ..color = daylight.isNight
+              ? const Color(0xFF143325)
+              : const Color(0xFF3F6212),
       );
     } else {
-      for (var c = 1; c < kLobbyCols - 1; c++) {
+      final startCol = (bounds.left / kTileSize).floor().clamp(0, kLobbyCols - 1);
+      final endCol = (bounds.right / kTileSize).ceil().clamp(1, kLobbyCols);
+      for (var c = startCol; c < endCol; c++) {
         canvas.drawImageRect(
           assets.floorSheet,
           _floorSheetTileRect(wallUpperTile),
-          Rect.fromLTWH(c * kTileSize, 14, kTileSize, kTileSize),
+          Rect.fromLTWH(c * kTileSize, wallTopY, kTileSize, kTileSize),
           pixelPaint,
         );
         canvas.drawImageRect(
           assets.floorSheet,
           _floorSheetTileRect(wallLowerTile),
-          Rect.fromLTWH(c * kTileSize, 46, kTileSize, kTileSize),
+          Rect.fromLTWH(c * kTileSize, wallTopY + 32, kTileSize, kTileSize),
           pixelPaint,
-        );
-      }
-      if (isDarkMode) {
-        canvas.drawRect(
-          const Rect.fromLTWH(0, 14, kLobbyWorldWidth, 68),
-          Paint()..color = const Color(0xFF0F172A).withOpacity(0.42),
         );
       }
     }
 
-    // Classroom Giant Green Chalkboard on Top Wall (center stage behind Teacher Podium)
-    if (currentRoom == LobbyRoomId.classroom) {
+    // Grade 11 / Grade 12 Classroom Green Chalkboard on Top Wall
+    if (currentRoom.isClassroom) {
       final boardRect = RRect.fromRectAndRadius(
-        const Rect.fromLTWH(512, 18, 512, 52),
+        const Rect.fromLTWH(512, 18, 512, 50),
         const Radius.circular(4),
       );
       canvas.drawRRect(
           boardRect.inflate(3), Paint()..color = const Color(0xFF78350F));
       canvas.drawRRect(boardRect, Paint()..color = const Color(0xFF064E3B));
-      // Chalk tray & chalk lines
       canvas.drawRect(
-        const Rect.fromLTWH(524, 66, 488, 4),
+        const Rect.fromLTWH(524, 64, 488, 4),
         Paint()..color = const Color(0xFFD97706),
       );
+      final gradeTitle = currentRoom == LobbyRoomId.grade12Classroom
+          ? 'GRADE 12 CLASSROOM  •  REVIEWER CHESTS & STUDENT DESKS'
+          : 'GRADE 11 CLASSROOM  •  REVIEWER CHESTS & STUDENT DESKS';
       final chalkTp = TextPainter(
-        text: const TextSpan(
-          text: '📚 MIS-SHS CLASSROOM • CHECK SUBJECT CHESTS & QUEST LINKS',
-          style: TextStyle(
+        text: TextSpan(
+          text: gradeTitle,
+          style: const TextStyle(
             color: Color(0xFFE2E8F0),
             fontSize: 9.5,
             fontWeight: FontWeight.w800,
-            letterSpacing: 0.8,
+            letterSpacing: 0.9,
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
       chalkTp.paint(
         canvas,
-        Offset(768 - chalkTp.width / 2, 42 - chalkTp.height / 2),
+        Offset(768 - chalkTp.width / 2, 41 - chalkTp.height / 2),
       );
     }
 
+    // Baseboard trim
     canvas.drawRect(
-      const Rect.fromLTWH(0, 74, kLobbyWorldWidth, 8),
+      Rect.fromLTWH(bounds.left, wallTopY + 60, bounds.width, 8),
       Paint()
-        ..color =
-            isDarkMode ? const Color(0xFF334155) : const Color(0xFF9C8468),
+        ..color = daylight.isNight
+            ? const Color(0xFF334155)
+            : const Color(0xFF9C8468),
     );
     canvas.drawRect(
-      const Rect.fromLTWH(0, 82, kLobbyWorldWidth, 10),
-      Paint()..color = Colors.black.withOpacity(isDarkMode ? 0.35 : 0.14),
+      Rect.fromLTWH(bounds.left, wallTopY + 68, bounds.width, 10),
+      Paint()..color = Colors.black.withValues(alpha: daylight.isNight ? 0.35 : 0.14),
     );
 
-    // Perimeter dark architectural wall caps (`#3a3a50` from `shell.ts`) clamped to compact `currentRoom.roomBounds`
-    final bounds = currentRoom.roomBounds;
+    // Mask exterior dead space outside compact roomBounds
     final voidMaskPaint = Paint()..color = const Color(0xFF090E1A);
-    // Mask exterior dead space outside compact room bounds
+    if (wallTopY > 0) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, kLobbyWorldWidth, wallTopY),
+        voidMaskPaint,
+      );
+    }
     if (bounds.left > 0) {
       canvas.drawRect(
         Rect.fromLTWH(0, 0, bounds.left, kLobbyWorldHeight),
@@ -974,17 +1025,20 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     }
 
     final wallCapPaint = Paint()
-      ..color = isDarkMode ? const Color(0xFF0F172A) : const Color(0xFF3A3A50);
+      ..color =
+          daylight.isNight ? const Color(0xFF0F172A) : const Color(0xFF3A3A50);
     canvas.drawRect(
-      Rect.fromLTWH(bounds.left - 16, 0, bounds.width + 32, 16),
+      Rect.fromLTWH(bounds.left - 16, wallTopY - 14, bounds.width + 32, 16),
       wallCapPaint,
     );
     canvas.drawRect(
-      Rect.fromLTWH(bounds.left - 24, 0, 24, bounds.bottom + 24),
+      Rect.fromLTWH(bounds.left - 24, wallTopY - 14, 24,
+          bounds.bottom - wallTopY + 38),
       wallCapPaint,
     );
     canvas.drawRect(
-      Rect.fromLTWH(bounds.right, 0, 24, bounds.bottom + 24),
+      Rect.fromLTWH(
+          bounds.right, wallTopY - 14, 24, bounds.bottom - wallTopY + 38),
       wallCapPaint,
     );
     canvas.drawRect(
@@ -1188,7 +1242,12 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
           z.kind == InteractiveZoneKind.classroomPodium ||
           z.kind == InteractiveZoneKind.campusShop ||
           z.kind == InteractiveZoneKind.radioBase ||
-          z.kind == InteractiveZoneKind.studentLounge) {
+          z.kind == InteractiveZoneKind.studentLounge ||
+          z.kind == InteractiveZoneKind.sportsCourt ||
+          z.kind == InteractiveZoneKind.streetVendorHotdog ||
+          z.kind == InteractiveZoneKind.streetVendorPalamig ||
+          z.kind == InteractiveZoneKind.cafeteriaWardrobe ||
+          z.kind == InteractiveZoneKind.cafeteriaDeskUpgrades) {
         _drawSpecialStationIndicator(
           canvas,
           zone: z,
@@ -1268,8 +1327,8 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     final pos = zone.center;
     final pulse = 0.5 + 0.5 * math.sin(animTick * 0.35);
 
-    // 1. Advance & composite `patch-gg/pixelfx` `bookshelfPortalAura` onto the bookshelf
-    _bookshelfFxCtrl.update(0.035);
+    // 1. Subtle glowing aura on bookshelf (only show text banner when player walks near!)
+    final tPulse = 0.5 + 0.5 * math.sin(_effectiveTimeSec * 2.4);
     clearFrame(_bookshelfFxFrame);
     _bookshelfFxCtrl.draw(_bookshelfFxFrame);
     renderPixelFxFrameToCanvas(
@@ -1277,62 +1336,54 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       _bookshelfFxFrame,
       Rect.fromCenter(
         center: Offset(pos.dx, pos.dy - 14),
-        width: 96,
-        height: 96,
+        width: 82,
+        height: 82,
       ),
-      opacity: isHighlighted ? 0.98 : 0.85,
+      opacity: isHighlighted ? 0.92 : (0.55 + 0.15 * tPulse),
     );
 
-    // 2. Golden Astrolabe floor seal in front of the bookshelf
     canvas.drawOval(
-      Rect.fromCenter(center: pos, width: 76, height: 34),
+      Rect.fromCenter(center: pos, width: 64, height: 26),
       Paint()
-        ..color = const Color(0xFFFACC15)
-            .withValues(alpha: isHighlighted ? 0.36 : 0.20 + 0.10 * pulse),
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: pos, width: 76, height: 34),
-      Paint()
-        ..color = const Color(0xFFFDE047)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isHighlighted ? 2.4 : 1.6,
+        ..color = const Color(0xFFEAB308)
+            .withValues(alpha: isHighlighted ? 0.34 : 0.14 + 0.06 * pulse),
     );
 
-    // 3. Floating Story Mode Banner
+    if (!isHighlighted) return;
+
     final tp = TextPainter(
       text: const TextSpan(
-        text: '✨📚 CHRONICLES OF THE SOVEREIGN (STORY RPG)',
+        text: 'Chronicles of the Sovereign',
         style: TextStyle(
           color: Color(0xFFFEF08A),
-          fontSize: 8.8,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.4,
+          fontSize: 9.0,
+          fontWeight: FontWeight.w800,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     final pill = RRect.fromRectAndRadius(
       Rect.fromCenter(
-        center: Offset(pos.dx, pos.dy - 52),
-        width: tp.width + 16,
-        height: tp.height + 7,
+        center: Offset(pos.dx, pos.dy - 46),
+        width: tp.width + 14,
+        height: tp.height + 6,
       ),
-      const Radius.circular(9),
+      const Radius.circular(8),
     );
     canvas.drawRRect(
       pill,
-      Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.95),
+      Paint()..color = const Color(0xFF161B26).withValues(alpha: 0.92),
     );
     canvas.drawRRect(
       pill,
       Paint()
-        ..color = const Color(0xFFFACC15)
+        ..color = const Color(0xFFEAB308)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isHighlighted ? 2.2 : 1.5,
+        ..strokeWidth = 1.4,
     );
     tp.paint(
       canvas,
-      Offset(pos.dx - tp.width / 2, pos.dy - 52 - tp.height / 2),
+      Offset(pos.dx - tp.width / 2, pos.dy - 46 - tp.height / 2),
     );
   }
 
@@ -1343,20 +1394,27 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
   }) {
     final pos = zone.center;
     final col = Color(zone.accentColor);
+    // Clean, non-intrusive floor marker at rest; full text label ONLY when highlighted!
+    canvas.drawOval(
+      Rect.fromCenter(center: pos, width: 34, height: 14),
+      Paint()..color = col.withValues(alpha: isHighlighted ? 0.35 : 0.14),
+    );
+    if (!isHighlighted) return;
+
     final tp = TextPainter(
       text: TextSpan(
         text: zone.label,
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 8.5,
-          fontWeight: FontWeight.w900,
+          fontSize: 8.8,
+          fontWeight: FontWeight.w800,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     final pill = RRect.fromRectAndRadius(
       Rect.fromCenter(
-        center: Offset(pos.dx, pos.dy - 24),
+        center: Offset(pos.dx, pos.dy - 26),
         width: tp.width + 14,
         height: tp.height + 6,
       ),
@@ -1364,24 +1422,22 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     );
     canvas.drawRRect(
       pill,
-      Paint()
-        ..color = const Color(0xFF0F172A)
-            .withOpacity(isHighlighted ? 0.96 : 0.84),
+      Paint()..color = const Color(0xFF161B26).withValues(alpha: 0.94),
     );
     canvas.drawRRect(
       pill,
       Paint()
         ..color = col
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isHighlighted ? 2.0 : 1.3,
+        ..strokeWidth = 1.6,
     );
     tp.paint(
       canvas,
-      Offset(pos.dx - tp.width / 2, pos.dy - 24 - tp.height / 2),
+      Offset(pos.dx - tp.width / 2, pos.dy - 26 - tp.height / 2),
     );
   }
 
-  /// Renders a glowing pixel Doorway / Portal (`🚪`) that students can walk up to and enter!
+  /// Renders a clean architectural Doorway threshold; shows compact destination tag cleanly!
   void _drawDoorPortal(
     Canvas canvas, {
     required InteractiveZone zone,
@@ -1389,74 +1445,75 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
   }) {
     final pos = zone.center;
     final doorColor = Color(zone.accentColor);
-    final pulse = 0.5 + 0.5 * math.sin(animTick * 0.3);
+    final pulse = 0.5 + 0.5 * math.sin(animTick * 0.28);
 
-    // Welcome mat / portal threshold
     final matRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: 78, height: 42),
-      const Radius.circular(8),
+      Rect.fromCenter(center: pos, width: 72, height: 36),
+      const Radius.circular(7),
     );
     canvas.drawRRect(
       matRect,
-      Paint()..color = const Color(0xFF0F172A).withOpacity(0.88),
+      Paint()..color = const Color(0xFF1E293B).withValues(alpha: 0.82),
     );
     canvas.drawRRect(
       matRect,
       Paint()
-        ..color =
-            doorColor.withOpacity(isHighlighted ? 0.98 : (0.65 + 0.25 * pulse))
+        ..color = doorColor.withValues(
+            alpha: isHighlighted ? 0.98 : (0.50 + 0.22 * pulse))
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isHighlighted ? 2.8 : 2.0,
+        ..strokeWidth = isHighlighted ? 2.4 : 1.6,
     );
 
-    // Inner timber door arch
     final innerArch = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: 64, height: 30),
-      const Radius.circular(5),
+      Rect.fromCenter(center: pos, width: 58, height: 24),
+      const Radius.circular(4),
     );
     canvas.drawRRect(
       innerArch,
       Paint()
-        ..color = Color.lerp(const Color(0xFF78350F), doorColor, 0.32)!,
+        ..color = Color.lerp(const Color(0xFF78350F), doorColor, 0.24)!,
     );
 
-    // Floating Door Banner overhead (with live Room Occupancy badge if peers are inside!)
     final targetOcc =
         zone.targetRoom != null ? (roomOccupancyCounts[zone.targetRoom!] ?? 0) : 0;
-    final occSuffix = targetOcc > 0 ? ' • 🟢 $targetOcc Inside' : '';
+    final occSuffix = (isHighlighted && targetOcc > 0) ? ' ($targetOcc)' : '';
     final tp = TextPainter(
       text: TextSpan(
-        text: '🚪 ${zone.label}$occSuffix',
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 9.0,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.4,
+        text: '${zone.label}$occSuffix',
+        style: TextStyle(
+          color: isHighlighted ? Colors.white : const Color(0xFFE2E8F0),
+          fontSize: isHighlighted ? 8.8 : 7.8,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.3,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
 
-    final pillCenter = Offset(pos.dx, pos.dy - 30);
+    final pillCenter = Offset(pos.dx, pos.dy - 26);
     final pillRect = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: pillCenter,
-        width: tp.width + 14,
-        height: tp.height + 6,
+        width: tp.width + 12,
+        height: tp.height + 5,
       ),
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(
-      pillRect,
-      Paint()..color = const Color(0xFF0F172A).withOpacity(0.92),
+      const Radius.circular(6),
     );
     canvas.drawRRect(
       pillRect,
       Paint()
-        ..color = doorColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
+        ..color = const Color(0xFF161B26)
+            .withValues(alpha: isHighlighted ? 0.94 : 0.72),
     );
+    if (isHighlighted) {
+      canvas.drawRRect(
+        pillRect,
+        Paint()
+          ..color = doorColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+    }
     tp.paint(
       canvas,
       Offset(pillCenter.dx - tp.width / 2, pillCenter.dy - tp.height / 2),
@@ -1664,43 +1721,25 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       pixelPaint: pixelPaint,
     );
 
-    final statusSuffix = agentState != null &&
-            agentState.activityState ==
-                AgencyAgentActivityState.conversingWithPlayer
-        ? '${npc.roleTag} 💬'
-        : npc.roleTag;
-
-    _drawFloatingNameplate(
-      canvas,
-      anchor: Offset(pos.dx, pos.dy - 54),
-      name: npc.name,
-      roleTag: statusSuffix,
-      isGoldTag: npc.isGoldTag,
-      badgeIcon: npc.id == 'npc_receptionist'
-          ? '✨'
-          : (npc.isGoldTag ? '🎓' : '📚'),
-    );
-
-    if (agentState != null && agentState.isWaving) {
-      final waveTp = TextPainter(
-        text: const TextSpan(
-          text: '👋',
-          style: TextStyle(fontSize: 15),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      waveTp.paint(canvas, Offset(pos.dx + 16, pos.dy - 48));
+    final distToPlayer = (playerPos - pos).distance;
+    if (npc.id == 'npc_receptionist' || distToPlayer <= 160.0) {
+      _drawFloatingNameplate(
+        canvas,
+        anchor: Offset(pos.dx, pos.dy - 54),
+        name: npc.name,
+        roleTag: npc.roleTag,
+        isGoldTag: npc.isGoldTag,
+      );
     }
 
     if (agentState != null &&
         agentState.activeBubbleText.isNotEmpty &&
-        (playerPos - pos).distance <= 230.0) {
+        distToPlayer <= 105.0) {
       _drawCloudThoughtBubble(
         canvas,
         anchor: Offset(pos.dx, pos.dy - 76),
         text: agentState.activeBubbleText,
-        isHighlighted: agentState.activityState ==
-            AgencyAgentActivityState.conversingWithPlayer,
+        isHighlighted: true,
       );
     }
   }
@@ -1776,6 +1815,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         ..style = PaintingStyle.fill,
     );
 
+    final remoteSport = PlayerSportActivity.fromWire(rp.sportActivityId);
     _drawCharacterWithRestState(
       canvas,
       sheet: sheet,
@@ -1784,15 +1824,16 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       isWalking: rp.isWalking,
       restState: rp.restState,
       pixelPaint: pixelPaint,
+      sportActivity: remoteSport,
+      sportSide: rp.sportCourtSide,
+      treatId: rp.activeTreatId,
     );
 
-    final roleTag = rp.isFaculty
-        ? (rp.restState.isResting
-            ? 'TEACHER • ${rp.restState.emoji}'
-            : 'TEACHER 🟢')
-        : (rp.restState.isResting
-            ? '${rp.restState.emoji} ${rp.restState.label}'
-            : 'ONLINE 🟢');
+    final roleTag = remoteSport.isPlaying
+        ? remoteSport.label
+        : (rp.isFaculty
+            ? 'Faculty'
+            : (rp.restState.isResting ? rp.restState.label : 'Student'));
 
     _drawFloatingNameplate(
       canvas,
@@ -1800,7 +1841,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       name: rp.nickname,
       roleTag: roleTag,
       isGoldTag: rp.isFaculty,
-      badgeIcon: rp.equippedBadgeIcon ?? (rp.isFaculty ? '👑' : '🟢'),
+      badgeIcon: rp.equippedBadgeIcon,
     );
 
     if (rp.isWaving) {
@@ -1846,18 +1887,47 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     required bool isWalking,
     required PlayerRestState restState,
     required Paint pixelPaint,
+    PlayerSportActivity sportActivity = PlayerSportActivity.none,
+    int sportSide = 0,
+    String? treatId,
   }) {
-    // Shadow: on the floor when standing, or subtly on the seat cushion when resting
+    final tSec = _effectiveTimeSec;
+    // 60 FPS animated sports body offset (jump arc / lateral footwork shuffle)
+    var sportDx = 0.0;
+    var sportJumpY = 0.0;
+    var sportTilt = 0.0;
+    if (sportActivity == PlayerSportActivity.sepakTakraw) {
+      final phase = (tSec * 1.15 + sportSide * 0.5) % 1.0;
+      if (phase < 0.42) {
+        sportJumpY = -math.sin((phase / 0.42) * math.pi) * 16.0;
+        sportTilt = (sportSide == 0 ? -0.14 : 0.14) *
+            math.sin((phase / 0.42) * math.pi);
+      }
+    } else if (sportActivity == PlayerSportActivity.badminton) {
+      sportDx = math.sin(tSec * 2.3 + sportSide * math.pi) * 8.0;
+      final sm = (tSec * 1.45 + sportSide * 0.5) % 1.0;
+      if (sm < 0.34) {
+        sportJumpY = -math.sin((sm / 0.34) * math.pi) * 13.0;
+      }
+    } else if (sportActivity == PlayerSportActivity.tableTennis) {
+      sportDx = math.sin(tSec * 7.5 + sportSide * math.pi) * 5.0;
+      sportJumpY = -(math.cos(tSec * 7.5).abs()) * 2.5;
+    }
+
+    final drawPos = Offset(pos.dx + sportDx, pos.dy + sportJumpY);
+
+    // Grounded shadow (shrinks naturally during jump spikes!)
+    final shadowScale = (1.0 + sportJumpY / 40.0).clamp(0.58, 1.0);
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(
-          pos.dx,
+          pos.dx + sportDx,
           restState == PlayerRestState.sleeping
               ? pos.dy - 10
               : (restState.isResting ? pos.dy + 2 : pos.dy + 4),
         ),
-        width: restState == PlayerRestState.sleeping ? 44 : 24,
-        height: restState == PlayerRestState.sleeping ? 12 : 9,
+        width: (restState == PlayerRestState.sleeping ? 44 : 24) * shadowScale,
+        height: (restState == PlayerRestState.sleeping ? 12 : 9) * shadowScale,
       ),
       Paint()
         ..color = Colors.black
@@ -1866,12 +1936,16 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
 
     if (sheet == null) return;
 
+    final animateWalkFrames =
+        (isWalking || sportActivity.isPlaying) && !restState.isResting;
     final stepFrame = restState.isResting
         ? 0
-        : (animTick ~/ 2) % kCharFramesPerDirection;
+        : (sportActivity.isPlaying
+            ? (tSec * 8.0).floor() % kCharFramesPerDirection
+            : (animTick ~/ 2) % kCharFramesPerDirection);
     final frameIdx = computeCharacterFrameIndex(
       facing: restState == PlayerRestState.sleeping ? AvatarFacing.down : facing,
-      isWalking: isWalking && !restState.isResting,
+      isWalking: animateWalkFrames,
       stepFrame: stepFrame,
     );
     final fx = frameIdx * kCharFrameWidth;
@@ -2066,27 +2140,9 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
                 currentRoom == LobbyRoomId.classroom ||
                 currentRoom == LobbyRoomId.facultyRoom);
 
-        if (isWoodenDeskChair) {
-          final isPersonalChair =
-              currentRoom == LobbyRoomId.classroom &&
-              (pos - const Offset(544, 404)).distance <= 32.0;
+        if (isWoodenDeskChair && !currentRoom.isClassroom) {
           final chairFrame = assets.itemFrames['chair-tan-back'];
-          if (isPersonalChair) {
-            final customColor =
-                LobbyDataService.instance.progress.tableDecor.chairPrimaryColor;
-            final backRect = RRect.fromRectAndRadius(
-              Rect.fromLTWH(pos.dx - 13.0, pos.dy - 14.0, 26.0, 14.0),
-              const Radius.circular(4),
-            );
-            canvas.drawRRect(backRect, Paint()..color = customColor);
-            canvas.drawRRect(
-              backRect,
-              Paint()
-                ..color = const Color(0xFF0F172A)
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 1.4,
-            );
-          } else if (chairFrame != null) {
+          if (chairFrame != null) {
             const offY = 10.0;
             final backSrc = Rect.fromLTWH(
               chairFrame.left,
@@ -2119,9 +2175,17 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
           canvas,
           Offset(pos.dx + 12, pos.dy - 48 - floatOffset),
         );
+      } else if (treatId != null && treatId.isNotEmpty) {
+        SchoolLobbyAtmospherePainter.paintAvatarHeldTreatProp(
+          canvas,
+          pos: pos,
+          facing: facing,
+          treatId: treatId,
+          timeSec: tSec,
+        );
       }
     } else {
-      // Standing / Walking full sprite
+      // Standing / Walking / Animated Sports Play full sprite
       final src = Rect.fromLTWH(
         fx,
         0,
@@ -2129,12 +2193,39 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         kCharFrameHeight,
       );
       final dst = Rect.fromLTWH(
-        pos.dx - kCharFrameWidth / 2,
-        pos.dy - kCharFrameHeight + 8,
+        drawPos.dx - kCharFrameWidth / 2,
+        drawPos.dy - kCharFrameHeight + 8,
         kCharFrameWidth,
         kCharFrameHeight,
       );
-      canvas.drawImageRect(sheet, src, dst, pixelPaint);
+      if (sportTilt.abs() > 0.001) {
+        canvas.save();
+        canvas.translate(drawPos.dx, drawPos.dy - 20);
+        canvas.rotate(sportTilt);
+        canvas.translate(-drawPos.dx, -(drawPos.dy - 20));
+        canvas.drawImageRect(sheet, src, dst, pixelPaint);
+        canvas.restore();
+      } else {
+        canvas.drawImageRect(sheet, src, dst, pixelPaint);
+      }
+
+      if (sportActivity.isPlaying) {
+        SchoolLobbyAtmospherePainter.paintAvatarSportsOverlay(
+          canvas,
+          pos: drawPos,
+          sport: sportActivity,
+          side: sportSide,
+          timeSec: tSec,
+        );
+      } else if (treatId != null && treatId.isNotEmpty) {
+        SchoolLobbyAtmospherePainter.paintAvatarHeldTreatProp(
+          canvas,
+          pos: drawPos,
+          facing: facing,
+          treatId: treatId,
+          timeSec: tSec,
+        );
+      }
     }
   }
 
@@ -2205,32 +2296,29 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       Paint()..color = Colors.white,
     );
 
-    // Permanent Floating Pixel Banner Directly Above the Chest
-    final bannerCenter = Offset(pos.dx, pos.dy - 34 + bob);
+    // Compact Subject Code Tag (expands gently when highlighted!)
+    final bannerCenter = Offset(pos.dx, pos.dy - 28 + (isHighlighted ? bob : 0));
     final tp = TextPainter(
       text: TextSpan(
         children: [
-          const TextSpan(
-            text: '📦 ',
-            style: TextStyle(fontSize: 9.5),
-          ),
           TextSpan(
             text: chest.subjectName,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 9.5,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0.5,
-            ),
-          ),
-          TextSpan(
-            text: ' (${chest.reviewers.length})',
-            style: TextStyle(
-              color: Colors.white.withOpacity(0.85),
               fontSize: 8.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.4,
             ),
           ),
+          if (isHighlighted)
+            TextSpan(
+              text: ' (${chest.reviewers.length})',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.85),
+                fontSize: 8.0,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
         ],
       ),
       textDirection: TextDirection.ltr,
@@ -2239,25 +2327,23 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     final bannerRect = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: bannerCenter,
-        width: tp.width + 14,
-        height: tp.height + 7,
+        width: tp.width + 10,
+        height: tp.height + 5,
       ),
-      const Radius.circular(7),
-    );
-    canvas.drawRRect(
-      bannerRect.shift(const Offset(0, 2)),
-      Paint()..color = Colors.black.withOpacity(0.5),
-    );
-    canvas.drawRRect(
-      bannerRect,
-      Paint()..color = const Color(0xFF0F172A).withOpacity(0.92),
+      const Radius.circular(6),
     );
     canvas.drawRRect(
       bannerRect,
       Paint()
-        ..color = subjectColor
+        ..color = const Color(0xFF161B26)
+            .withValues(alpha: isHighlighted ? 0.94 : 0.78),
+    );
+    canvas.drawRRect(
+      bannerRect,
+      Paint()
+        ..color = subjectColor.withValues(alpha: isHighlighted ? 0.95 : 0.65)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
+        ..strokeWidth = isHighlighted ? 1.5 : 1.0,
     );
     tp.paint(
       canvas,
@@ -2279,7 +2365,6 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         ? agentState.currentPos
         : zone.center;
     final isOnCooldown = remainingCooldownSec > 0;
-    final bob = math.sin((animTick + pos.dy) * 0.35) * 1.6;
     final mentor = findAiSubjectMentor(zone.id);
     final accentCol = Color(mentor?.accentColor ?? zone.accentColor);
     final pixelPaint = Paint()..filterQuality = FilterQuality.none;
@@ -2319,134 +2404,27 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       pixelPaint: pixelPaint,
     );
 
-    // Wave emote (`👋`) when the AI Teacher spots the student approaching!
-    if (agentState != null && agentState.isWaving) {
-      final waveTp = TextPainter(
-        text: const TextSpan(
-          text: '👋',
-          style: TextStyle(fontSize: 15),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      waveTp.paint(canvas, Offset(pos.dx + 16, pos.dy - 48));
-    }
-
-    // 3. Floating Nameplate (`🤖 Guro Lakambini [PKLP • Walking / Talking]`)
+    // Clean 1-line nameplate (no 3-box text stack!) + proximity-only dialogue bubble!
     final mentorName = mentor?.name ?? zone.label;
-    final activityBadge = agentState != null
-        ? (agentState.activityState ==
-                AgencyAgentActivityState.conversingWithPlayer
-            ? '💬 Talking'
-            : (agentState.activityState == AgencyAgentActivityState.sitting
-                ? '🪑 Seated'
-                : (agentState.isWalking ? '🚶 Patrol' : '📋 Ready')))
-        : 'AI Mentor';
-    final mentorTag = mentor != null
-        ? '${mentor.subjectCode} • $activityBadge'
-        : activityBadge;
-    _drawFloatingNameplate(
-      canvas,
-      anchor: Offset(pos.dx, pos.dy - 54),
-      name: mentorName,
-      roleTag: mentorTag,
-      isGoldTag: !isOnCooldown,
-      badgeIcon: '🤖',
-    );
-
-    // 4. Live `msitarzewski/agency-agents` Conversational Speech / Study Bubble when player is nearby
-    final liveBubble = agentState?.activeBubbleText ?? '';
-    if (liveBubble.isNotEmpty && (playerPos - pos).distance <= 250.0) {
-      _drawCloudThoughtBubble(
+    final mentorTag = mentor != null ? mentor.subjectCode : 'Mentor';
+    final distToPlayer = (playerPos - pos).distance;
+    if (isHighlighted || distToPlayer <= 170.0) {
+      _drawFloatingNameplate(
         canvas,
-        anchor: Offset(pos.dx, pos.dy - 88),
-        text: liveBubble,
-        isHighlighted: isHighlighted ||
-            agentState?.activityState ==
-                AgencyAgentActivityState.conversingWithPlayer,
-      );
-    } else if (mentor != null &&
-        mentor.studyThoughts.isNotEmpty &&
-        (playerPos - pos).distance <= 240.0) {
-      final thoughtIdx = (animTick ~/ 28) % mentor.studyThoughts.length;
-      _drawCloudThoughtBubble(
-        canvas,
-        anchor: Offset(pos.dx, pos.dy - 88),
-        text: mentor.studyThoughts[thoughtIdx],
-        isHighlighted: isHighlighted,
+        anchor: Offset(pos.dx, pos.dy - 54),
+        name: mentorName,
+        roleTag: mentorTag,
+        isGoldTag: !isOnCooldown,
       );
     }
 
-    // 5. Quest & Chat Status Pill (`💬 Talk • 📝 PKLP Exam (+25 XP)` or `💬 Talk • ⏳ Cooldown`)
-    final badgeY = pos.dy - 70 + bob;
-    final subjShort = mentor?.subjectCode ?? 'EXAM';
-    if (isOnCooldown) {
-      final hours = remainingCooldownSec ~/ 3600;
-      final mins = (remainingCooldownSec % 3600) ~/ 60;
-      final secs = (remainingCooldownSec % 60).toString().padLeft(2, '0');
-      final cooldownLabel = hours > 0
-          ? '💬 Talk • ⏳ Exam ${hours}h ${mins}m'
-          : '💬 Talk • ⏳ $mins:$secs';
-      final tp = TextPainter(
-        text: TextSpan(
-          text: cooldownLabel,
-          style: const TextStyle(
-            color: Color(0xFFCBD5E1),
-            fontSize: 8.2,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final pill = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(pos.dx, badgeY),
-          width: tp.width + 10,
-          height: tp.height + 4,
-        ),
-        const Radius.circular(6),
-      );
-      canvas.drawRRect(
-        pill,
-        Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.88),
-      );
-      tp.paint(
+    final liveBubble = agentState?.activeBubbleText ?? '';
+    if (liveBubble.isNotEmpty && distToPlayer <= 105.0) {
+      _drawCloudThoughtBubble(
         canvas,
-        Offset(pos.dx - tp.width / 2, badgeY - tp.height / 2),
-      );
-    } else {
-      final tp = TextPainter(
-        text: TextSpan(
-          text: '💬 TALK • 📝 $subjShort EXAM (+25 XP)',
-          style: const TextStyle(
-            color: Color(0xFFFDE047),
-            fontSize: 8.2,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final pill = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(pos.dx, badgeY),
-          width: tp.width + 12,
-          height: tp.height + 4,
-        ),
-        const Radius.circular(99),
-      );
-      canvas.drawRRect(
-        pill,
-        Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.94),
-      );
-      canvas.drawRRect(
-        pill,
-        Paint()
-          ..color = isHighlighted ? const Color(0xFFFDE047) : accentCol
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4,
-      );
-      tp.paint(
-        canvas,
-        Offset(pos.dx - tp.width / 2, badgeY - tp.height / 2),
+        anchor: Offset(pos.dx, pos.dy - 78),
+        text: liveBubble,
+        isHighlighted: isHighlighted,
       );
     }
   }
@@ -2460,6 +2438,9 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       isWalking: playerIsWalking,
       restState: playerRestState,
       pixelPaint: pixelPaint,
+      sportActivity: playerSportActivity,
+      sportSide: playerSportSide,
+      treatId: playerTreatId,
     );
 
     // SpriteCast `"feet in the grass"` foreground strip in Campus Park grass areas
@@ -2476,17 +2457,17 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       }
     }
 
-    final baseRole = isFaculty ? 'Teacher' : 'Student';
-    final roleWithRest = playerRestState.isResting
-        ? '${playerRestState.emoji} ${playerRestState.label}'
-        : baseRole;
+    final baseRole = isFaculty ? 'Faculty' : 'Student';
+    final roleWithStatus = playerSportActivity.isPlaying
+        ? playerSportActivity.label
+        : (playerRestState.isResting ? playerRestState.label : baseRole);
 
-    // Floating Nameplate
+    // Compact Nameplate
     _drawFloatingNameplate(
       canvas,
       anchor: Offset(playerPos.dx, playerPos.dy - 54),
       name: playerName,
-      roleTag: roleWithRest,
+      roleTag: roleWithStatus,
       isGoldTag: isFaculty,
       badgeIcon: equippedBadgeIcon,
     );

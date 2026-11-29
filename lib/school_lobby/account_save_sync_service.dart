@@ -88,7 +88,12 @@ class AccountSaveSyncService {
     if (cleanId.isEmpty || cleanId == 'guest') {
       return (ok: false, accountDeleted: false);
     }
-    _lastKnownSession = session;
+    // Preserve real student name if a background caller only knew the Student ID
+    if (_lastKnownSession == null ||
+        _lastKnownSession!.id.trim() != cleanId ||
+        (session.name.trim().isNotEmpty && session.name.trim() != cleanId)) {
+      _lastKnownSession = session;
+    }
 
     final loader = debugLoadOverride ?? ApiService.instance.loadAccountProgress;
     final cloudRes = await loader(
@@ -185,6 +190,7 @@ class AccountSaveSyncService {
       localProgress: localLobby,
       localCampaign: localCampaign,
       cloudPayload: mergePayload,
+      cloudWinsTie: cloudWinsTie,
     );
 
     await prefs.setString(
@@ -330,8 +336,6 @@ class AccountSaveSyncService {
       'isFaculty': isFaculty,
       'revision': nextRev,
       'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
-      // Keep root-level Lobby fields too so older v1 clients can still parse if needed!
-      ...lobbyProg.toJson(),
       'lobbyProgress': lobbyProg.toJson(),
       'sovereignCampaign': campaignSave.toJson(),
       if (avatarLookStr.isNotEmpty) 'avatarLook': avatarLookStr,

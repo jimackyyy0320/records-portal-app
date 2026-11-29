@@ -15,19 +15,20 @@ import 'lobby_moderation_service.dart';
 import 'lobby_presence_service.dart';
 import 'lobby_radio_service.dart';
 import 'lobby_shop_service.dart';
+import 'school_lobby_atmosphere.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
 import 'school_lobby_controls.dart';
 import 'school_lobby_engine.dart';
 import 'school_lobby_modals.dart';
 
-/// Self-Contained 2D Pixel "Mini School Lobby" Screen for the MIS-SHS Learner App.
+/// Self-Contained 2D Pixel "Virtual School Lobby" Screen for the MIS-SHS Learner App.
 /// Includes:
-/// - 5 Explorable Campus Rooms connected via Doors (`Main Lobby`, `Park`, `Class Room`, `Canteen`, `Faculty Room`)
-/// - Student Rest States (`🪑 Sit`, `😪 Nap`, `🛌 Sleep`) on chairs, benches, sofas, desks & park lawns
-/// - Real Google Drive Reviewer Folder (`1EFX9aylAeSRmDWU7OeFIPa0llAMD8wC5`) sync & HTML Streamer
-/// - MIS Control Sheet (`Subject Enrollment`) Active vs. Finished filtering + strict Student Enrollment filtering
-/// - Cloud Thought Bubbles (`💭`) for chatting with classmates across the campus
+/// - 9 Walkable Connected Campus Rooms (Main Lobby, Academic Hallway, Grade 11 Classroom,
+///   Grade 12 Classroom, Faculty Office, Sports Complex, South Promenade, Campus Park, Cafeteria)
+/// - Persistent Multiplayer Shared Classroom Desks (16 Grade 11 + 16 Grade 12 desks)
+/// - Device-Clock Auto-Nighttime Atmosphere & Warm Lighting
+/// - Sleek Top-Left Profile HUD that opens the Dedicated Campus Menu
 class SchoolLobbyScreen extends StatefulWidget {
   final UserSession session;
 
@@ -58,6 +59,14 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   bool _playerIsWalking = false;
   PlayerRestState _playerRestState = PlayerRestState.none;
   LobbyRestSpot? _activeRestSpot;
+  PlayerSportActivity _playerSportActivity = PlayerSportActivity.none;
+  int _playerSportSide = 0;
+
+  // Device-clock Auto-Nighttime & continuous 60 FPS ambient time
+  double _worldTimeSec = 0.0;
+  CampusDaylightMode _daylightMode = CampusDaylightMode.autoDeviceClock;
+  CampusDaylightState _daylightState = CampusDaylightState.resolve();
+  bool _routePaused = false;
 
   // Thought Bubble state (`💭`)
   String? _playerThoughtText;
@@ -125,6 +134,11 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     unawaited(
       LobbyDataService.instance.syncDriveReviewersForSession(widget.session),
     );
+    // Sync persistent multiplayer Grade 11 & Grade 12 claimed desk designs
+    unawaited(
+      LobbyDataService.instance.refreshClassroomDesksFromServer(),
+    );
+    _daylightState = CampusDaylightState.resolve(mode: _daylightMode);
 
     final rawSavedLook = await AvatarSpriteCache.instance.loadSavedLook(
       widget.session.id,
@@ -208,20 +222,12 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         DeviceOrientation.landscapeRight,
       ]);
     }
-    Future.delayed(const Duration(seconds: 4), () {
-      if (mounted && !_forcedLandscape) {
-        SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      }
-    });
   }
 
   void _enterRoom(LobbyRoomId targetRoom, {Offset? spawnOverride}) {
     HapticFeedback.mediumImpact();
     LobbyAudioService.instance.playDoorTransition();
+    _pressedKeys.clear();
     final spawn = spawnOverride ?? targetRoom.defaultSpawn;
     setState(() {
       _currentRoom = targetRoom;
@@ -230,27 +236,35 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       _playerIsWalking = false;
       _playerRestState = PlayerRestState.none;
       _activeRestSpot = null;
+      _playerSportActivity = PlayerSportActivity.none;
+      _playerSportSide = 0;
       _activePath = const [];
       _highlightedZone = null;
       _pendingZoneToTrigger = null;
       _cameraCenter =
           _clampCameraToWorld(spawn, _lastViewportSize, _cameraZoom);
     });
+    if (targetRoom.isClassroom) {
+      unawaited(LobbyDataService.instance.refreshClassroomDesksFromServer());
+    }
     LobbyPresenceService.instance.updateLocalPlayerState(
       room: targetRoom,
       position: spawn,
+      velocity: Offset.zero,
       facing: AvatarFacing.down,
       isWalking: false,
       restState: PlayerRestState.none,
+      sportActivityId: '',
+      sportCourtSide: 0,
       forceImmediateBroadcast: true,
     );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '${targetRoom.iconEmoji} Entered ${targetRoom.title}!',
+          '${targetRoom.iconEmoji} Entered ${targetRoom.title}',
         ),
         behavior: SnackBarBehavior.floating,
-        duration: const Duration(milliseconds: 1600),
+        duration: const Duration(milliseconds: 1400),
       ),
     );
   }
@@ -273,20 +287,25 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     return best;
   }
 
-  /// Enforces that students & faculty can only Sit, Nap, or Sleep on actual campus furniture
-  /// ([LobbyRestSpot]), snapping onto the cushion coordinates and dismounting to `standPosition`.
-  String get _myAssignedDeskSpotId => assignedClassroomDeskSpotIdForStudent(
-        widget.session.id,
-        preferredDeskSpotId:
-            LobbyDataService.instance.progress.assignedDeskSpotId,
+  /// Explicitly claimed classroom desk spot ID for the local student (null if none claimed yet).
+  String? get _myAssignedDeskSpotId => normalizeLegacyDeskSpotId(
+        LobbyDataService.instance.progress.assignedDeskSpotId,
       );
 
-  /// Finds the online classmate who currently owns [deskSpotId], if any.
-  RemoteLobbyPlayer? _onlineOwnerOfDesk(String deskSpotId) {
+  /// Returns the display name of another student who owns [deskSpotId] (online OR persisted).
+  String? _ownerNameOfDesk(String deskSpotId) {
+    final normalized = normalizeLegacyDeskSpotId(deskSpotId) ?? deskSpotId;
+    final myId = widget.session.id.trim().toLowerCase();
     for (final rp in LobbyPresenceService.instance.allRemotePlayers) {
-      final theirDesk = rp.deskSpotId ??
-          assignedClassroomDeskSpotIdForStudent(rp.userId);
-      if (theirDesk == deskSpotId) return rp;
+      if (rp.userId.trim().toLowerCase() == myId) continue;
+      final theirDesk = normalizeLegacyDeskSpotId(rp.deskSpotId);
+      if (theirDesk == normalized) return rp.nickname;
+    }
+    final persisted =
+        LobbyDataService.instance.claimedDesksBySpotId[normalized];
+    if (persisted != null &&
+        persisted.userId.trim().toLowerCase() != myId) {
+      return persisted.nickname;
     }
     return null;
   }
@@ -298,6 +317,20 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       localAssignedDeskSpotId: _myAssignedDeskSpotId,
     );
     _worldRepaintTick.value++;
+  }
+
+  void _leaveSportActivity() {
+    if (!_playerSportActivity.isPlaying) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _playerSportActivity = PlayerSportActivity.none;
+      _playerSportSide = 0;
+    });
+    LobbyPresenceService.instance.updateLocalPlayerState(
+      sportActivityId: '',
+      sportCourtSide: 0,
+      forceImmediateBroadcast: true,
+    );
   }
 
   void _setPlayerRestState(
@@ -314,12 +347,16 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
           _activeRestSpot = null;
         }
         _playerRestState = PlayerRestState.none;
+        _playerSportActivity = PlayerSportActivity.none;
+        _playerSportSide = 0;
       });
       LobbyPresenceService.instance.updateLocalPlayerState(
         position: _playerPos,
         facing: _playerFacing,
         isWalking: _playerIsWalking,
         restState: _playerRestState,
+        sportActivityId: '',
+        sportCourtSide: 0,
         forceImmediateBroadcast: true,
       );
       return;
@@ -331,7 +368,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            '🪑 Walk up to or tap any chair, bench, or sofa to sit, nap, or sleep!',
+            '🪑 Walk up to or tap any chair, bench, or desk to sit, nap, or sleep!',
           ),
           behavior: SnackBarBehavior.floating,
           duration: Duration(seconds: 2),
@@ -348,13 +385,14 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
           LobbyDataService.instance.progress.assignedDeskSpotId,
       isFaculty: widget.session.isFaculty,
     )) {
-      final deskGeo = classroomDeskGeometryForSpotId(_myAssignedDeskSpotId);
-      final myDeskLabel = deskGeo?.shortLabel ?? 'your Personal Desk';
+      final ownerName = _ownerNameOfDesk(spot.id);
       LobbyAudioService.instance.playQuizWrong();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '🔒 This desk is not assigned to you yet! Walk to $myDeskLabel (gold badge) or tap this desk to claim it.',
+            ownerName != null
+                ? '🔒 This desk belongs to $ownerName! Tap an open desk to claim yours.'
+                : '🪑 Tap Interact on this desk to claim it as your Personal Desk first!',
           ),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 3),
@@ -369,7 +407,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            '😪 Chairs & desks support Sitting or Desk Naps. Find a sofa or bench to lay down & Sleep!',
+            '😪 Chairs & desks support Sitting or Desk Naps. Find a bench or sofa to lay down & Sleep!',
           ),
           behavior: SnackBarBehavior.floating,
           duration: Duration(seconds: 2),
@@ -383,6 +421,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       _playerPos = spot.position;
       _playerFacing = spot.facing;
       _playerRestState = effectiveState;
+      _playerSportActivity = PlayerSportActivity.none;
+      _playerSportSide = 0;
       _activePath = const [];
       _playerIsWalking = false;
     });
@@ -391,11 +431,14 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       facing: _playerFacing,
       isWalking: _playerIsWalking,
       restState: _playerRestState,
+      sportActivityId: '',
+      sportCourtSide: 0,
       forceImmediateBroadcast: true,
     );
   }
 
   Future<void> _openThoughtBubbleModal({LobbyPeerStudent? peer}) async {
+    _pressedKeys.clear();
     // Check if there is a nearby live online player or peer student even if not explicitly passed
     LobbyPeerStudent? targetPeer = peer;
     if (targetPeer == null) {
@@ -655,8 +698,9 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   }
 
   void _onGameTick(double dt) {
-    if (!mounted || _loading) return;
+    if (!mounted || _loading || _routePaused) return;
 
+    _worldTimeSec += dt;
     final service = LobbyDataService.instance;
     final chests = service.subjectChests;
     final current2HrWindow =
@@ -677,6 +721,17 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     }
     final solids = _cachedSolids;
 
+    // Refresh device-clock daylight/nighttime state every ~30 seconds
+    var daylightPhaseChanged = false;
+    if (_frameCounter % 1800 == 0) {
+      final nextLight = CampusDaylightState.resolve(mode: _daylightMode);
+      if (nextLight.phase != _daylightState.phase ||
+          (nextLight.darkness - _daylightState.darkness).abs() > 0.02) {
+        _daylightState = nextLight;
+        daylightPhaseChanged = true;
+      }
+    }
+
     // 1. Determine movement vector: Keyboard / Joystick overrides Tap-to-Walk path
     final kbVec = _readKeyboardVector();
     final manualVec =
@@ -684,6 +739,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
 
     var moveDelta = Offset.zero;
     var walking = false;
+    var sportEnded = false;
 
     if (manualVec != Offset.zero) {
       // Automatically dismount onto `standPosition` if the player was sitting/napping/sleeping
@@ -694,7 +750,13 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         }
         _playerRestState = PlayerRestState.none;
       }
+      if (_playerSportActivity.isPlaying) {
+        _playerSportActivity = PlayerSportActivity.none;
+        _playerSportSide = 0;
+        sportEnded = true;
+      }
       _activePath = const [];
+      _pendingZoneToTrigger = null;
       moveDelta = manualVec * (kPlayerMoveSpeed * dt);
       _playerFacing = _facingFromVector(manualVec, _playerFacing);
       walking = true;
@@ -705,6 +767,11 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
           _activeRestSpot = null;
         }
         _playerRestState = PlayerRestState.none;
+      }
+      if (_playerSportActivity.isPlaying) {
+        _playerSportActivity = PlayerSportActivity.none;
+        _playerSportSide = 0;
+        sportEnded = true;
       }
       final target = _activePath.first;
       final toTarget = target - _playerPos;
@@ -796,17 +863,24 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       );
     }
 
+    final liveVelocity =
+        (walking && dt > 0.0001) ? (moveDelta / dt) : Offset.zero;
     LobbyPresenceService.instance.updateLocalPlayerState(
       nickname: _playerNickname,
       look: _playerLook,
       equippedBadgeIcon: service.progress.equippedBadge?.badgeIcon,
       room: _currentRoom,
       position: _playerPos,
+      velocity: liveVelocity,
       facing: _playerFacing,
       isWalking: _playerIsWalking,
       restState: _playerRestState,
+      sportActivityId: _playerSportActivity.id,
+      sportCourtSide: _playerSportSide,
+      activeTreatId: service.progress.activeTreatId,
       thoughtText: _playerThoughtText,
       thoughtUntilMs: _playerThoughtUntilMs,
+      forceImmediateBroadcast: sportEnded,
     );
 
     // 4. Update nearest InteractiveZone within radius in `_currentRoom`
@@ -849,7 +923,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     final zoneChanged = _highlightedZone?.id != nearest?.id;
     _highlightedZone = nearest;
 
-    // 4b. Auto-trigger `_pendingZoneToTrigger` once the player arrives within reach!
+    // 4b. Auto-trigger `_pendingZoneToTrigger` ONLY when actually within reach (no distant teleport!)
     if (_pendingZoneToTrigger != null) {
       var pending = _pendingZoneToTrigger!;
       for (final z in allZones) {
@@ -860,7 +934,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         }
       }
       final distToPending = (_playerPos - pending.center).distance;
-      if (distToPending <= pending.radius + 14.0 || _activePath.isEmpty) {
+      if (distToPending <= pending.radius + 16.0) {
         _pendingZoneToTrigger = null;
         _activePath = const [];
         _playerIsWalking = false;
@@ -870,17 +944,26 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
             _triggerInteract();
           }
         });
+      } else if (_activePath.isEmpty) {
+        // Blocked or path interrupted before reaching destination — cancel cleanly
+        _pendingZoneToTrigger = null;
       }
     }
 
-    if (zoneChanged || (wasWalking != walking)) {
-      // Only rebuild HUD widget tree when proximity target or walk state transitions
+    final hasAmbient60FpsScene = _currentRoom == LobbyRoomId.park ||
+        _currentRoom == LobbyRoomId.sportsComplex ||
+        _playerSportActivity.isPlaying ||
+        _daylightState.isNight;
+
+    if (zoneChanged || (wasWalking != walking) || sportEnded || daylightPhaseChanged) {
+      // Only rebuild HUD widget tree when proximity target, walk, sport, or daylight phase changes
       setState(() {});
     } else if (walking ||
         cameraMoved ||
         animChanged ||
         remoteMoved ||
-        agentsMoved) {
+        agentsMoved ||
+        hasAmbient60FpsScene) {
       // 60 FPS canvas-only repaint (zero full-screen HUD widget rebuilds!)
       _worldRepaintTick.value++;
     }
@@ -962,6 +1045,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       _tapPulseTarget = worldTap;
       _tapPulseProgress = 0.0;
       _pendingZoneToTrigger = tappedZone;
+      _playerSportActivity = PlayerSportActivity.none;
+      _playerSportSide = 0;
       if (path.isNotEmpty) {
         if (_activeRestSpot != null) {
           _playerPos = _activeRestSpot!.standPosition;
@@ -969,19 +1054,23 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         }
         _playerRestState = PlayerRestState.none;
         _activePath = path;
-      } else if (tappedZone != null) {
-        // Direct fallback if start & goal share the same walkable tile
+      } else if (tappedZone != null &&
+          (_playerPos - tappedZone.center).distance <= tappedZone.radius + 20.0) {
+        // Direct fallback ONLY when already adjacent
         _highlightedZone = tappedZone;
         _pendingZoneToTrigger = null;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _triggerInteract();
         });
+      } else {
+        _pendingZoneToTrigger = null;
       }
     });
   }
 
   Future<void> _openAvatarCustomizer(
       {bool isFirstTimeOnboarding = false}) async {
+    _pressedKeys.clear();
     final equippedBadgeIcon =
         LobbyDataService.instance.progress.equippedBadge?.badgeIcon;
     final result = await showLobbyAvatarCustomizerModal(
@@ -989,6 +1078,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       initialLook: _playerLook,
       initialNickname: _playerNickname,
       isFaculty: widget.session.isFaculty,
+      studentId: widget.session.id,
       equippedBadgeIcon: equippedBadgeIcon,
       isFirstTimeOnboarding: isFirstTimeOnboarding,
     );
@@ -1022,6 +1112,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   }
 
   Future<void> _openCampusShop({String? initialCategory}) async {
+    _pressedKeys.clear();
     final updatedLook = await showCampusShopModal(
       context: context,
       currentLook: _playerLook,
@@ -1058,6 +1149,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   }
 
   Future<void> _openCampusRadio() async {
+    _pressedKeys.clear();
     await showCampusRadioModal(
       context: context,
       playerName: _playerNickname,
@@ -1068,6 +1160,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   }
 
   Future<void> _openTeacherModeration() async {
+    _pressedKeys.clear();
     await showTeacherModerationModal(
       context: context,
       teacherName: _playerNickname,
@@ -1079,21 +1172,27 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   }
 
   Future<void> _openSovereignStoryMode() async {
+    _pressedKeys.clear();
+    _routePaused = true;
     HapticFeedback.heavyImpact();
     LobbyAudioService.instance.playGbaEncounterSwirl();
-    await Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 420),
-        pageBuilder: (ctx, anim, secAnim) => FadeTransition(
-          opacity: anim,
-          child: SovereignDungeonScreen(
-            session: widget.session,
-            playerNickname: _playerNickname,
-            playerLook: _playerLook,
+    try {
+      await Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 420),
+          pageBuilder: (ctx, anim, secAnim) => FadeTransition(
+            opacity: anim,
+            child: SovereignDungeonScreen(
+              session: widget.session,
+              playerNickname: _playerNickname,
+              playerLook: _playerLook,
+            ),
           ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _routePaused = false;
+    }
     if (mounted) {
       setState(() {});
     }
@@ -1111,15 +1210,94 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     );
   }
 
+  Future<void> _openTreatVendor(String vendorKind) async {
+    _pressedKeys.clear();
+    final bought = await showCampusTreatVendorModal(
+      context: context,
+      vendorKind: vendorKind,
+      isFaculty: widget.session.isFaculty,
+    );
+    if (bought == null || !mounted) return;
+    HapticFeedback.mediumImpact();
+    LobbyAudioService.instance.playShopPurchase();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final msg = '${bought.emoji} Enjoying ${bought.name}!';
+    setState(() {
+      _playerThoughtText = msg;
+      _playerThoughtUntilMs = nowMs + 12000;
+    });
+    LobbyPresenceService.instance.updateLocalPlayerState(
+      thoughtText: msg,
+      thoughtUntilMs: nowMs + 12000,
+      activeTreatId: bought.id,
+      forceImmediateBroadcast: true,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   Future<void> _triggerInteract() async {
     final zone = _highlightedZone;
     if (zone == null) return;
+    _pressedKeys.clear();
 
     switch (zone.kind) {
       case InteractiveZoneKind.doorPortal:
         if (zone.targetRoom != null) {
           _enterRoom(zone.targetRoom!, spawnOverride: zone.targetSpawn);
         }
+        break;
+      case InteractiveZoneKind.sportsCourt:
+        final spot = findSportsCourtSpotById(zone.id);
+        if (spot == null) break;
+        HapticFeedback.mediumImpact();
+        LobbyAudioService.instance.playSitOrRest();
+        setState(() {
+          _activeRestSpot = null;
+          _playerRestState = PlayerRestState.none;
+          _activePath = const [];
+          _playerIsWalking = false;
+          _playerPos = spot.position;
+          _playerFacing = spot.facing;
+          _playerSportActivity = spot.sport;
+          _playerSportSide = spot.side;
+        });
+        LobbyPresenceService.instance.updateLocalPlayerState(
+          position: _playerPos,
+          velocity: Offset.zero,
+          facing: _playerFacing,
+          isWalking: false,
+          restState: PlayerRestState.none,
+          sportActivityId: spot.sport.id,
+          sportCourtSide: spot.side,
+          forceImmediateBroadcast: true,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${spot.sport.emoji} Playing ${spot.sport.label}! Walk or tap Leave Court to stop.',
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        break;
+      case InteractiveZoneKind.streetVendorHotdog:
+        await _openTreatVendor('hotdog');
+        break;
+      case InteractiveZoneKind.streetVendorPalamig:
+        await _openTreatVendor('palamig');
+        break;
+      case InteractiveZoneKind.cafeteriaWardrobe:
+        await _openCampusShop(initialCategory: 'outfit');
+        break;
+      case InteractiveZoneKind.cafeteriaDeskUpgrades:
+        await _openCampusShop(initialCategory: 'table_chair');
         break;
       case InteractiveZoneKind.restSpot:
         final spot = restSpotsForRoom(_currentRoom).firstWhere(
@@ -1139,13 +1317,13 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
               LobbyDataService.instance.progress.assignedDeskSpotId,
           isFaculty: widget.session.isFaculty,
         )) {
-          final onlineOwner = _onlineOwnerOfDesk(spot.id);
-          if (onlineOwner != null) {
+          final ownerName = _ownerNameOfDesk(spot.id);
+          if (ownerName != null) {
             LobbyAudioService.instance.playQuizWrong();
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  '🔒 This desk belongs to ${onlineOwner.nickname}! Open the Desk Studio or claim an open desk instead.',
+                  '🔒 This desk belongs to $ownerName! Claim an open desk in Grade 11 or Grade 12 Classroom instead.',
                 ),
                 behavior: SnackBarBehavior.floating,
                 duration: const Duration(seconds: 3),
@@ -1173,7 +1351,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                 ),
               ),
               content: Text(
-                'Move your personal Classroom Desk & all your SpriteCast decorations to $claimLabel? Classmates will immediately see your custom desk here!',
+                'Claim $claimLabel as your personal desk? All your SpriteCast table designs will appear here for every classmate — even when you are in another room!',
                 style: GoogleFonts.inter(color: Colors.white70, fontSize: 13),
               ),
               actions: [
@@ -1195,11 +1373,12 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
             ),
           );
           if (claimed == true && mounted) {
-            await LobbyDataService.instance.setAssignedDeskSpotId(spot.id);
-            _refreshZoneCacheNow();
-            LobbyPresenceService.instance.updateLocalPlayerState(
-              forceImmediateBroadcast: true,
+            await LobbyDataService.instance.claimPersonalClassroomDesk(
+              deskSpotId: spot.id,
+              nickname: _playerNickname,
             );
+            _refreshZoneCacheNow();
+            LobbyPresenceService.instance.broadcastDeskOrDecorUpdate();
             LobbyAudioService.instance.playShopPurchase();
             _setPlayerRestState(PlayerRestState.sitting, snapToSpot: spot);
             if (!mounted) break;
@@ -1339,7 +1518,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '💎 Walk up to any of your ${LobbyDataService.instance.subjectChests.length} enrolled Subject Chest(s) to open Reviewer Links!',
+              '💎 Walk through the East Hallway into Grade 11 or Grade 12 Classroom to open your ${LobbyDataService.instance.subjectChests.length} Reviewer Chest(s)!',
             ),
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 2),
@@ -1347,28 +1526,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         );
         break;
       case InteractiveZoneKind.vendingMachine:
-        final pickedItem = await showCanteenVendingModal(context: context);
-        if (pickedItem != null && mounted) {
-          HapticFeedback.mediumImpact();
-          LobbyAudioService.instance.playShopPurchase();
-          final nowMs = DateTime.now().millisecondsSinceEpoch;
-          setState(() {
-            _playerThoughtText = pickedItem;
-            _playerThoughtUntilMs = nowMs + 12000;
-          });
-          LobbyPresenceService.instance.updateLocalPlayerState(
-            thoughtText: pickedItem,
-            thoughtUntilMs: nowMs + 12000,
-            forceImmediateBroadcast: true,
-          );
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(pickedItem),
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
+        await _openTreatVendor('cafeteria');
         break;
       case InteractiveZoneKind.classroomPodium:
         if (widget.session.isFaculty) {
@@ -1412,6 +1570,9 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     setState(() {
       _tapPulseTarget = target;
       _tapPulseProgress = 0.0;
+      _pendingZoneToTrigger = null;
+      _playerSportActivity = PlayerSportActivity.none;
+      _playerSportSide = 0;
       if (path.isNotEmpty) {
         if (_activeRestSpot != null) {
           _playerPos = _activeRestSpot!.standPosition;
@@ -1433,9 +1594,13 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   }
 
   void _showGuidedWayfinderMenu() {
+    _pressedKeys.clear();
     final chests = LobbyDataService.instance.subjectChests;
-    final zones = buildActiveInteractiveZones(chests, room: _currentRoom);
-    // Filter to primary destinations (doors, quest counter, chests, podium, vending, lounge, shop, radio)
+    final zones = buildActiveInteractiveZones(
+      chests,
+      room: _currentRoom,
+      localAssignedDeskSpotId: _myAssignedDeskSpotId,
+    );
     final destinations = zones
         .where((z) => z.kind != InteractiveZoneKind.restSpot)
         .toList();
@@ -1453,7 +1618,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
           color: const Color(0xFF0F172A),
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: const Color(0xFFFACC15).withOpacity(0.75),
+            color: const Color(0xFFFACC15).withValues(alpha: 0.75),
             width: 1.6,
           ),
         ),
@@ -1470,7 +1635,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Campus Walk-Path Wayfinder (${_currentRoom.shortLabel})',
+                        'Room Wayfinder (${_currentRoom.shortLabel})',
                         style: GoogleFonts.outfit(
                           color: Colors.white,
                           fontSize: 16.5,
@@ -1478,7 +1643,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                         ),
                       ),
                       Text(
-                        'Tap any station below and follow the Golden Guide Trail!',
+                        'Tap any nearby station or door to highlight the walk path!',
                         style: GoogleFonts.inter(
                           color: Colors.white70,
                           fontSize: 11.5,
@@ -1506,7 +1671,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                     dense: true,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: accent.withOpacity(0.55)),
+                      side: BorderSide(color: accent.withValues(alpha: 0.55)),
                     ),
                     tileColor: const Color(0xFF1E293B),
                     leading: Icon(Icons.near_me_rounded, color: accent),
@@ -1531,7 +1696,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFACC15).withOpacity(0.20),
+                        color: const Color(0xFFFACC15).withValues(alpha: 0.20),
                         borderRadius: BorderRadius.circular(99),
                         border: Border.all(color: const Color(0xFFFACC15)),
                       ),
@@ -1558,126 +1723,498 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     );
   }
 
-  void _showRoomQuickTravelMenu() {
-    final occupancy = LobbyPresenceService.instance.roomOccupancyCounts;
+  /// Dedicated Campus Menu opened exclusively by tapping the Top-Left Profile HUD.
+  /// Houses all profile, social, audio, lighting, faculty, and exit controls without
+  /// cluttering the live gameplay screen — and preserves physical walking (no fast travel).
+  void _showDedicatedCampusMenu() {
+    _pressedKeys.clear();
+    HapticFeedback.selectionClick();
+    final screenSize = MediaQuery.sizeOf(context);
+    final isLandscape = screenSize.width > screenSize.height;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(ctx).size.height * 0.84,
-        ),
-        margin: const EdgeInsets.all(14),
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: const Color(0xFF0F172A),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(
-            color: const Color(0xFF38BDF8).withOpacity(0.55),
-            width: 1.5,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Text('🚪', style: TextStyle(fontSize: 22)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Campus Doors & Room Directory',
-                    style: GoogleFonts.outfit(
-                      color: Colors.white,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+      builder: (ctx) => ListenableBuilder(
+        listenable: Listenable.merge([
+          LobbyDataService.instance,
+          LobbyPresenceService.instance,
+          LobbyAudioService.instance,
+          LobbyRadioService.instance,
+        ]),
+        builder: (innerCtx, _) {
+          final progress = LobbyDataService.instance.progress;
+          final totalOnline = LobbyPresenceService.instance.totalOnlineCount;
+          final isSfxMuted = LobbyAudioService.instance.isMuted;
+          final isRadioOn = LobbyRadioService.instance.isListeningLocally;
+          final activeStation = LobbyRadioService.instance.activeStation;
+          final gradeChip = widget.session.isFaculty
+              ? 'FACULTY'
+              : 'GRADE ${LobbyDataService.inferStudentGradeLevel(widget.session)}';
+
+          return Container(
+            key: const ValueKey('campus_dedicated_menu_sheet'),
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(innerCtx).size.height * 0.88,
+            ),
+            margin: const EdgeInsets.fromLTRB(12, 20, 12, 14),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: const Color(0xFF111827),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: const Color(0xFFFACC15).withValues(alpha: 0.72),
+                width: 1.6,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  blurRadius: 24,
+                  offset: const Offset(0, 10),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: LobbyRoomId.values.map((room) {
-                    final isCurrent = room == _currentRoom;
-                    final accent = Color(room.accentColor);
-                    final roomCount = math.max(
-                      isCurrent ? 1 : 0,
-                      occupancy[room] ?? 0,
-                    );
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(
-                            color: isCurrent ? accent : Colors.white12,
-                            width: isCurrent ? 1.8 : 1.0,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Header: Live Profile Identity + XP Progress
+                  Row(
+                    children: [
+                      Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0xFFFACC15),
+                            width: 2.0,
                           ),
                         ),
-                        tileColor: isCurrent
-                            ? accent.withOpacity(0.20)
-                            : const Color(0xFF1E293B),
-                        leading: Text(room.iconEmoji,
-                            style: const TextStyle(fontSize: 22)),
-                        title: Text(
-                          room.title,
-                          style: GoogleFonts.outfit(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14.5,
+                        child: ClipOval(
+                          child: Center(
+                            child: PixelAvatarPreview(
+                              look: _playerLook,
+                              scale: 0.85,
+                            ),
                           ),
                         ),
-                        subtitle: Text(
-                          '🟢 $roomCount Inside',
-                          style: GoogleFonts.inter(
-                            color: const Color(0xFF34D399),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        trailing: isCurrent
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: accent,
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                                child: const Text(
-                                  'Current Room',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    _playerNickname,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.outfit(
+                                      color: Colors.white,
+                                      fontSize: 17.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                 ),
-                              )
-                            : const Icon(Icons.arrow_forward_ios_rounded,
-                                color: Colors.white54, size: 15),
-                        onTap: () {
-                          Navigator.of(ctx).pop();
-                          if (!isCurrent) {
-                            _enterRoom(room);
-                          }
-                        },
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFACC15)
+                                        .withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(99),
+                                    border: Border.all(
+                                        color: const Color(0xFFFACC15)),
+                                  ),
+                                  child: Text(
+                                    gradeChip,
+                                    style: GoogleFonts.outfit(
+                                      color: const Color(0xFFFEF08A),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${progress.rankEmoji} LVL ${progress.level} • ${progress.availableXp} XP • ${_currentRoom.iconEmoji} ${_currentRoom.shortLabel}',
+                              style: GoogleFonts.inter(
+                                color: Colors.white70,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    );
-                  }).toList(),
-                ),
+                      IconButton(
+                        onPressed: () => Navigator.of(innerCtx).pop(),
+                        icon: const Icon(Icons.close_rounded,
+                            color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Section 1: Campus & Social
+                  _MenuSectionHeader(title: 'CAMPUS & SOCIAL'),
+                  const SizedBox(height: 8),
+                  LayoutBuilder(
+                    builder: (lbCtx, box) {
+                      final tileW = (box.maxWidth - 8) / 2;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _CampusMenuTile(
+                            width: tileW,
+                            icon: Icons.bolt_rounded,
+                            accent: const Color(0xFFFACC15),
+                            title: 'Rank & Progress',
+                            subtitle: 'LVL ${progress.level} • ${progress.xp} XP',
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              showCharacterProgressModal(
+                                context: context,
+                                playerName: _playerNickname,
+                                isFaculty: widget.session.isFaculty,
+                              );
+                            },
+                          ),
+                          _CampusMenuTile(
+                            width: tileW,
+                            icon: Icons.workspace_premium_rounded,
+                            accent: const Color(0xFF10B981),
+                            title: 'My Badges',
+                            subtitle: '${progress.earnedBadges.length} earned',
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              showMyBadgesModal(context: context);
+                            },
+                          ),
+                          _CampusMenuTile(
+                            width: tileW,
+                            icon: Icons.face_retouching_natural_rounded,
+                            accent: const Color(0xFF38BDF8),
+                            title: 'Avatar & Name',
+                            subtitle: 'Edit look & nickname',
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              _openAvatarCustomizer(
+                                  isFirstTimeOnboarding: false);
+                            },
+                          ),
+                          _CampusMenuTile(
+                            width: tileW,
+                            icon: Icons.people_alt_rounded,
+                            accent: const Color(0xFF34D399),
+                            title: 'Online Classmates',
+                            subtitle: '🟢 $totalOnline on campus',
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              showOnlinePlayersModal(
+                                context: context,
+                                selfNickname: _playerNickname,
+                                selfIsFaculty: widget.session.isFaculty,
+                                currentRoom: _currentRoom,
+                                showOfflineBots: _showOfflineBots,
+                                onToggleOfflineBots: (val) {
+                                  setState(() => _showOfflineBots = val);
+                                },
+                                onJoinAndGuideToPlayer: (rp) {
+                                  if (rp.room == _currentRoom) {
+                                    _guideToDestination(
+                                      rp.currentPos,
+                                      rp.nickname,
+                                    );
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '🚶 ${rp.nickname} is in ${rp.room.title}. Walk through the doors to visit them!',
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                },
+                              );
+                            },
+                          ),
+                          _CampusMenuTile(
+                            width: tileW,
+                            icon: Icons.cloud_outlined,
+                            accent: const Color(0xFF38BDF8),
+                            title: 'Thought Chat',
+                            subtitle: 'Say something nearby',
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              _openThoughtBubbleModal();
+                            },
+                          ),
+                          _CampusMenuTile(
+                            width: tileW,
+                            icon: Icons.explore_rounded,
+                            accent: const Color(0xFFF59E0B),
+                            title: 'Room Wayfinder',
+                            subtitle: 'Walk path in room',
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              _showGuidedWayfinderMenu();
+                            },
+                          ),
+                          _CampusMenuTile(
+                            width: tileW,
+                            icon: Icons.radio_rounded,
+                            accent: isRadioOn
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF06B6D4),
+                            title: 'Campus Radio',
+                            subtitle: isRadioOn
+                                ? '${activeStation.emoji} Live ON'
+                                : 'Tune in to music',
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              _openCampusRadio();
+                            },
+                          ),
+                          _CampusMenuTile(
+                            width: tileW,
+                            icon: Icons.auto_stories_rounded,
+                            accent: const Color(0xFFA855F7),
+                            title: 'Story RPG',
+                            subtitle: 'Chronicles of Sovereign',
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              _openSovereignStoryMode();
+                            },
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Section 2: Auto-Nighttime & Display Controls
+                  _MenuSectionHeader(title: 'LIGHTING & DISPLAY'),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(_daylightState.emoji,
+                                style: const TextStyle(fontSize: 16)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Campus Lighting • ${_daylightState.label}',
+                                style: GoogleFonts.outfit(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            _DaylightChoiceChip(
+                              label: 'Auto (Device)',
+                              selected: _daylightMode ==
+                                  CampusDaylightMode.autoDeviceClock,
+                              onTap: () {
+                                setState(() {
+                                  _daylightMode =
+                                      CampusDaylightMode.autoDeviceClock;
+                                  _daylightState = CampusDaylightState.resolve(
+                                    mode: _daylightMode,
+                                  );
+                                });
+                                _worldRepaintTick.value++;
+                                (innerCtx as Element).markNeedsBuild();
+                              },
+                            ),
+                            const SizedBox(width: 6),
+                            _DaylightChoiceChip(
+                              label: '☀️ Day',
+                              selected:
+                                  _daylightMode == CampusDaylightMode.forceDay,
+                              onTap: () {
+                                setState(() {
+                                  _daylightMode = CampusDaylightMode.forceDay;
+                                  _daylightState = CampusDaylightState.resolve(
+                                    mode: _daylightMode,
+                                  );
+                                });
+                                _worldRepaintTick.value++;
+                                (innerCtx as Element).markNeedsBuild();
+                              },
+                            ),
+                            const SizedBox(width: 6),
+                            _DaylightChoiceChip(
+                              label: '🌙 Night',
+                              selected: _daylightMode ==
+                                  CampusDaylightMode.forceNight,
+                              onTap: () {
+                                setState(() {
+                                  _daylightMode = CampusDaylightMode.forceNight;
+                                  _daylightState = CampusDaylightState.resolve(
+                                    mode: _daylightMode,
+                                  );
+                                });
+                                _worldRepaintTick.value++;
+                                (innerCtx as Element).markNeedsBuild();
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _CompactToggleChip(
+                          icon: isSfxMuted
+                              ? Icons.volume_off_rounded
+                              : Icons.volume_up_rounded,
+                          label: isSfxMuted ? 'SFX Muted' : 'SFX On',
+                          active: !isSfxMuted,
+                          onTap: () => LobbyAudioService.instance.toggleMute(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _CompactToggleChip(
+                          icon: Icons.map_rounded,
+                          label: _showMiniMap ? 'Map Shown' : 'Map Hidden',
+                          active: _showMiniMap,
+                          onTap: () {
+                            setState(() => _showMiniMap = !_showMiniMap);
+                            (innerCtx as Element).markNeedsBuild();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _CompactToggleChip(
+                          icon: isLandscape
+                              ? Icons.stay_current_portrait_rounded
+                              : Icons.stay_current_landscape_rounded,
+                          label: isLandscape ? 'Portrait' : 'Landscape',
+                          active: _forcedLandscape,
+                          onTap: () {
+                            Navigator.of(innerCtx).pop();
+                            _toggleOrientationLock(isLandscape);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Section 3: Faculty Controls
+                  if (widget.session.isFaculty) ...[
+                    const SizedBox(height: 14),
+                    _MenuSectionHeader(title: 'FACULTY TOOLS'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _CompactToggleChip(
+                            icon: Icons.shield_rounded,
+                            label: 'Moderation',
+                            active: true,
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              _openTeacherModeration();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _CompactToggleChip(
+                            icon: Icons.link_rounded,
+                            label: 'Links',
+                            active: true,
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              showTeacherLinkManagerModal(
+                                context: context,
+                                teacherName: _playerNickname,
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _CompactToggleChip(
+                            icon: Icons.add_task_rounded,
+                            label: '+ Activity',
+                            active: true,
+                            onTap: () {
+                              Navigator.of(innerCtx).pop();
+                              showPostActivityModal(
+                                context: context,
+                                postedBy: _playerNickname,
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFFCA5A5),
+                        side: const BorderSide(color: Color(0xFFEF4444)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: () {
+                        Navigator.of(innerCtx).pop();
+                        Navigator.of(context).pop();
+                      },
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: Text(
+                        'Exit Virtual School to Portal',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -1724,16 +2261,15 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
             LobbyPresenceService.instance.playersForRoom(_currentRoom);
         final roomOccupancyCounts =
             LobbyPresenceService.instance.roomOccupancyCounts;
-        final isSfxMuted = LobbyAudioService.instance.isMuted;
-        final isRadioListening = LobbyRadioService.instance.isListeningLocally;
-        final activeStation = LobbyRadioService.instance.activeStation;
+        final totalOnline = LobbyPresenceService.instance.totalOnlineCount;
         final activeAnnouncement =
             LobbyModerationService.instance.activeAnnouncement;
         final announcementSender =
             LobbyModerationService.instance.announcementSender;
-        final isRoomChatMuted =
-            LobbyModerationService.instance.isRoomChatMuted(_currentRoom);
         final nearbyRestSpot = _findNearbyRestSpot();
+        final gradeTag = widget.session.isFaculty
+            ? 'FACULTY'
+            : 'G${LobbyDataService.inferStudentGradeLevel(widget.session)}';
 
         return Scaffold(
           backgroundColor: const Color(0xFF090E1A),
@@ -1761,7 +2297,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                               color: Color(0xFF38BDF8)),
                           const SizedBox(height: 14),
                           Text(
-                            'Loading MIS-SHS 2D Pixel School Campus...',
+                            'Loading MIS-SHS Virtual School Campus...',
                             style: GoogleFonts.outfit(
                               color: Colors.white,
                               fontSize: 16,
@@ -1822,6 +2358,12 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                       precomputedActiveZones: _cachedZones,
                                       localAssignedDeskSpotId:
                                           _myAssignedDeskSpotId,
+                                      worldTimeSec: _worldTimeSec,
+                                      daylightState: _daylightState,
+                                      playerSportActivity: _playerSportActivity,
+                                      playerSportSide: _playerSportSide,
+                                      playerTreatId:
+                                          service.progress.activeTreatId,
                                     ),
                                   ),
                                 ),
@@ -1830,455 +2372,265 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                           ),
                         ),
 
-                        // 2. Top HUD Bar
+                        // 2. Clean Top-Left Profile HUD (Tap to open Dedicated Campus Menu!)
                         Positioned(
                           top: 0,
                           left: 0,
-                          right: 0,
                           child: SafeArea(
                             bottom: false,
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: Row(
-                                      children: [
-                                        // "Back to App" Button
-                                        _HudPillButton(
-                                          icon: Icons.arrow_back_rounded,
-                                          label: 'Back',
-                                          borderColor: Colors.white24,
-                                          onTap: () =>
-                                              Navigator.of(context).pop(),
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Upgraded RPG Identity & Animated XP Progress Card (`craft-game-floors` Game Feel Floor)
-                                        GestureDetector(
-                                          onTap: () =>
-                                              showCharacterProgressModal(
-                                            context: context,
-                                            playerName: _playerNickname,
-                                            isFaculty: widget.session.isFaculty,
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      key: const ValueKey(
+                                          'lobby_profile_hud_button'),
+                                      onTap: _showDedicatedCampusMenu,
+                                      borderRadius: BorderRadius.circular(18),
+                                      child: Container(
+                                        constraints: BoxConstraints(
+                                          maxWidth: math.min(
+                                            255.0,
+                                            screenSize.width * 0.62,
                                           ),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 11, vertical: 5),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xEB0F172A),
-                                              borderRadius:
-                                                  BorderRadius.circular(14),
-                                              border: Border.all(
-                                                color: const Color(0xFFFACC15)
-                                                    .withValues(alpha: 0.72),
-                                                width: 1.4,
+                                        ),
+                                        padding: const EdgeInsets.fromLTRB(
+                                            8, 6, 11, 6),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xEC111827),
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          border: Border.all(
+                                            color: const Color(0xFFFACC15)
+                                                .withValues(alpha: 0.78),
+                                            width: 1.5,
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.42),
+                                              blurRadius: 12,
+                                              offset: const Offset(0, 4),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              width: 38,
+                                              height: 38,
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF1E293B),
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color:
+                                                      const Color(0xFFFACC15),
+                                                  width: 1.7,
+                                                ),
+                                              ),
+                                              child: ClipOval(
+                                                child: Center(
+                                                  child: PixelAvatarPreview(
+                                                    look: _playerLook,
+                                                    scale: 0.64,
+                                                  ),
+                                                ),
                                               ),
                                             ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  equippedBadgeIcon ??
-                                                      progress.rankEmoji,
-                                                  style: const TextStyle(
-                                                      fontSize: 15),
-                                                ),
-                                                const SizedBox(width: 6),
-                                                Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Text(
-                                                      '$_playerNickname • LVL ${progress.level}',
-                                                      style: GoogleFonts.outfit(
-                                                        color: Colors.white,
-                                                        fontSize: 11,
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 2),
-                                                    Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        SizedBox(
-                                                          width: 54,
-                                                          height: 5.5,
-                                                          child: ClipRRect(
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        99),
-                                                            child:
-                                                                TweenAnimationBuilder<
-                                                                    double>(
-                                                              tween: Tween<
-                                                                  double>(
-                                                                begin: 0,
-                                                                end: (progress
-                                                                            .currentLevelXp /
-                                                                        100.0)
-                                                                    .clamp(0.0,
-                                                                        1.0),
-                                                              ),
-                                                              duration:
-                                                                  const Duration(
-                                                                      milliseconds:
-                                                                          320),
-                                                              curve: Curves
-                                                                  .easeOutCubic,
-                                                              builder: (ctx,
-                                                                      val, _) =>
-                                                                  LinearProgressIndicator(
-                                                                value: val,
-                                                                backgroundColor:
-                                                                    Colors
-                                                                        .white12,
-                                                                color: const Color(
-                                                                    0xFFFACC15),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                            width: 5),
-                                                        Text(
-                                                          '${progress.xp} XP',
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Flexible(
+                                                        child: Text(
+                                                          _playerNickname,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
                                                           style: GoogleFonts
                                                               .outfit(
-                                                            color: const Color(
-                                                                0xFFFEF08A),
-                                                            fontSize: 9.5,
+                                                            color: Colors.white,
+                                                            fontSize: 12.5,
                                                             fontWeight:
                                                                 FontWeight.w800,
                                                           ),
                                                         ),
-                                                      ],
+                                                      ),
+                                                      const SizedBox(width: 5),
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 5,
+                                                          vertical: 1,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: const Color(
+                                                                  0xFFFACC15)
+                                                              .withValues(
+                                                                  alpha: 0.2),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(6),
+                                                        ),
+                                                        child: Text(
+                                                          gradeTag,
+                                                          style: GoogleFonts
+                                                              .outfit(
+                                                            color: const Color(
+                                                                0xFFFEF08A),
+                                                            fontSize: 9,
+                                                            fontWeight:
+                                                                FontWeight.w900,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 2.5),
+                                                  Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Text(
+                                                        'LVL ${progress.level}',
+                                                        style:
+                                                            GoogleFonts.outfit(
+                                                          color: const Color(
+                                                              0xFFFDE047),
+                                                          fontSize: 9.5,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 5),
+                                                      SizedBox(
+                                                        width: 56,
+                                                        height: 5,
+                                                        child: ClipRRect(
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(99),
+                                                          child:
+                                                              TweenAnimationBuilder<
+                                                                  double>(
+                                                            tween:
+                                                                Tween<double>(
+                                                              begin: 0,
+                                                              end: (progress
+                                                                          .currentLevelXp /
+                                                                      100.0)
+                                                                  .clamp(
+                                                                      0.0, 1.0),
+                                                            ),
+                                                            duration:
+                                                                const Duration(
+                                                              milliseconds: 300,
+                                                            ),
+                                                            curve: Curves
+                                                                .easeOutCubic,
+                                                            builder:
+                                                                (_, val, __) =>
+                                                                    LinearProgressIndicator(
+                                                              value: val,
+                                                              backgroundColor:
+                                                                  Colors
+                                                                      .white12,
+                                                              color: const Color(
+                                                                  0xFFFACC15),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 5),
+                                                      Text(
+                                                        '${_daylightState.emoji} 🟢$totalOnline',
+                                                        style:
+                                                            GoogleFonts.inter(
+                                                          color: Colors.white70,
+                                                          fontSize: 9.5,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 1.5),
+                                                  Text(
+                                                    '${_currentRoom.iconEmoji} ${_currentRoom.shortLabel}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: GoogleFonts.inter(
+                                                      color: const Color(
+                                                          0xFF93C5FD),
+                                                      fontSize: 9.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
                                                     ),
-                                                  ],
-                                                ),
-                                              ],
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // 1-Tap Story Mode RPG ("Chronicles of the Sovereign" • patch-gg/pixelfx)
-                                        _HudPillButton(
-                                          icon: Icons.auto_stories_rounded,
-                                          iconColor: const Color(0xFFFACC15),
-                                          label: '✨📖 Story RPG',
-                                          borderColor: const Color(0xFFFACC15),
-                                          onTap: _openSovereignStoryMode,
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // 1-Tap Campus Room Switcher / Doors Directory
-                                        _HudPillButton(
-                                          icon: Icons.door_front_door_rounded,
-                                          iconColor:
-                                              Color(_currentRoom.accentColor),
-                                          label:
-                                              '${_currentRoom.iconEmoji} ${_currentRoom.shortLabel} ▾',
-                                          borderColor:
-                                              Color(_currentRoom.accentColor)
-                                                  .withOpacity(0.75),
-                                          onTap: _showRoomQuickTravelMenu,
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Live Multiplayer Online Players Directory Pill (`🟢 X Online`)
-                                        _HudPillButton(
-                                          icon: Icons.people_alt_rounded,
-                                          iconColor: const Color(0xFF34D399),
-                                          label:
-                                              '🟢 ${LobbyPresenceService.instance.totalOnlineCount} Online',
-                                          borderColor: const Color(0xFF10B981)
-                                              .withOpacity(0.78),
-                                          onTap: () => showOnlinePlayersModal(
-                                            context: context,
-                                            selfNickname: _playerNickname,
-                                            selfIsFaculty:
-                                                widget.session.isFaculty,
-                                            currentRoom: _currentRoom,
-                                            showOfflineBots: _showOfflineBots,
-                                            onToggleOfflineBots: (val) {
-                                              setState(() {
-                                                _showOfflineBots = val;
-                                              });
-                                            },
-                                            onJoinAndGuideToPlayer: (rp) {
-                                              if (rp.room != _currentRoom) {
-                                                _enterRoom(rp.room);
-                                              }
-                                              Future.delayed(
-                                                  const Duration(
-                                                      milliseconds: 120), () {
-                                                if (mounted) {
-                                                  _guideToDestination(
-                                                    rp.currentPos,
-                                                    rp.nickname,
-                                                  );
-                                                }
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // 1-Tap Guided Walk-Path Wayfinder Button
-                                        _HudPillButton(
-                                          icon: Icons.explore_rounded,
-                                          iconColor: const Color(0xFFFACC15),
-                                          label: '🧭 Guide',
-                                          borderColor: const Color(0xFFFACC15)
-                                              .withOpacity(0.65),
-                                          onTap: _showGuidedWayfinderMenu,
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Thought Bubble Chat Quick Button
-                                        _HudPillButton(
-                                          icon: Icons.cloud_outlined,
-                                          iconColor: isRoomChatMuted
-                                              ? const Color(0xFFF87171)
-                                              : const Color(0xFF38BDF8),
-                                          label: isRoomChatMuted
-                                              ? '🔇 Chat Muted'
-                                              : '💭 Thought Chat',
-                                          borderColor: (isRoomChatMuted
-                                                  ? const Color(0xFFF87171)
-                                                  : const Color(0xFF38BDF8))
-                                              .withOpacity(0.55),
-                                          onTap: () =>
-                                              _openThoughtBubbleModal(),
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Campus Cosmetics Shop (`🛍️ Shop`)
-                                        _HudPillButton(
-                                          icon: Icons.shopping_bag_rounded,
-                                          iconColor: const Color(0xFFF472B6),
-                                          label:
-                                              '🛍️ Shop (${progress.availableXp} XP)',
-                                          borderColor: const Color(0xFFEC4899)
-                                              .withOpacity(0.70),
-                                          onTap: _openCampusShop,
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Campus Radio Base (`📻 Radio Garden`)
-                                        _HudPillButton(
-                                          icon: Icons.radio_rounded,
-                                          iconColor: isRadioListening
-                                              ? const Color(0xFF34D399)
-                                              : const Color(0xFF38BDF8),
-                                          label: isRadioListening
-                                              ? '📻 ${activeStation.emoji} Live ON'
-                                              : '📻 Campus Radio',
-                                          borderColor: (isRadioListening
-                                                  ? const Color(0xFF10B981)
-                                                  : const Color(0xFF06B6D4))
-                                              .withOpacity(0.70),
-                                          onTap: _openCampusRadio,
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Sound Effects Toggle (`🔊 SFX` / `🔇 Mute`)
-                                        _HudPillButton(
-                                          icon: isSfxMuted
-                                              ? Icons.volume_off_rounded
-                                              : Icons.volume_up_rounded,
-                                          iconColor: isSfxMuted
-                                              ? Colors.white54
-                                              : const Color(0xFF34D399),
-                                          label: isSfxMuted
-                                              ? '🔇 Muted'
-                                              : '🔊 SFX',
-                                          borderColor: isSfxMuted
-                                              ? Colors.white24
-                                              : const Color(0xFF34D399)
-                                                  .withOpacity(0.60),
-                                          onTap: () {
-                                            LobbyAudioService.instance
-                                                .toggleMute();
-                                          },
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Level, Rank & XP Character Progress Pill
-                                        _HudPillButton(
-                                          icon: Icons.bolt_rounded,
-                                          iconColor: const Color(0xFFFACC15),
-                                          label:
-                                              '${progress.rankEmoji} LVL ${progress.level} • ${progress.xp} XP',
-                                          borderColor: const Color(0xFFFACC15)
-                                              .withOpacity(0.5),
-                                          onTap: () =>
-                                              showCharacterProgressModal(
-                                            context: context,
-                                            playerName: _playerNickname,
-                                            isFaculty: widget.session.isFaculty,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // "My Badges" Drawer Button
-                                        _HudPillButton(
-                                          icon:
-                                              Icons.workspace_premium_rounded,
-                                          iconColor: const Color(0xFF34D399),
-                                          label: equippedBadgeIcon != null
-                                              ? '$equippedBadgeIcon Badges (${progress.earnedBadges.length})'
-                                              : 'Badges (${progress.earnedBadges.length})',
-                                          borderColor: const Color(0xFF10B981)
-                                              .withOpacity(0.55),
-                                          onTap: () => showMyBadgesModal(
-                                              context: context),
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Teacher Quick "Manage Links", "+ Post Activity" & "🛡️ Mod" HUD Buttons
-                                        if (widget.session.isFaculty) ...[
-                                          _HudPillButton(
-                                            icon: Icons.shield_rounded,
-                                            iconColor: const Color(0xFFFACC15),
-                                            label: '🛡️ Mod',
-                                            borderColor:
-                                                const Color(0xFFFACC15),
-                                            onTap: _openTeacherModeration,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          _HudPillButton(
-                                            icon: Icons.link_rounded,
-                                            iconColor: const Color(0xFFFACC15),
-                                            label: '🔗 Manage Links',
-                                            borderColor:
-                                                const Color(0xFFFACC15),
-                                            onTap: () =>
-                                                showTeacherLinkManagerModal(
-                                              context: context,
-                                              teacherName: _playerNickname,
+                                            const SizedBox(width: 6),
+                                            const Icon(
+                                              Icons.menu_rounded,
+                                              color: Color(0xFFFACC15),
+                                              size: 18,
                                             ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          _HudPillButton(
-                                            icon: Icons.add_task_rounded,
-                                            iconColor: const Color(0xFFF59E0B),
-                                            label: '+ Post Activity',
-                                            borderColor:
-                                                const Color(0xFFF59E0B),
-                                            onTap: () => showPostActivityModal(
-                                              context: context,
-                                              postedBy: _playerNickname,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                        ],
-
-                                        // "Customize Avatar & Nickname" Button
-                                        _HudPillButton(
-                                          icon: Icons
-                                              .face_retouching_natural_rounded,
-                                          iconColor: const Color(0xFF38BDF8),
-                                          label: 'Avatar ($_playerNickname)',
-                                          borderColor: const Color(0xFF38BDF8)
-                                              .withOpacity(0.55),
-                                          onTap: () => _openAvatarCustomizer(
-                                            isFirstTimeOnboarding: false,
-                                          ),
+                                          ],
                                         ),
-                                        const SizedBox(width: 6),
-
-                                        // Dark Mode / Night Campus Toggle Pill
-                                        _HudPillButton(
-                                          icon: isDarkMode
-                                              ? Icons.dark_mode_rounded
-                                              : Icons.light_mode_rounded,
-                                          iconColor: isDarkMode
-                                              ? const Color(0xFFFACC15)
-                                              : const Color(0xFFF59E0B),
-                                          label: isDarkMode ? 'Night' : 'Day',
-                                          borderColor: const Color(0xFFFACC15)
-                                              .withOpacity(0.45),
-                                          onTap: () => ThemeController.instance
-                                              .toggleDarkMode(),
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // 1-Tap Portrait / Landscape Orientation Switcher
-                                        _HudPillButton(
-                                          icon: isLandscape
-                                              ? Icons
-                                                  .stay_current_portrait_rounded
-                                              : Icons
-                                                  .stay_current_landscape_rounded,
-                                          iconColor: const Color(0xFFA78BFA),
-                                          label: isLandscape
-                                              ? 'Portrait'
-                                              : 'Landscape',
-                                          borderColor: const Color(0xFFA78BFA)
-                                              .withOpacity(0.45),
-                                          onTap: () => _toggleOrientationLock(
-                                              isLandscape),
-                                        ),
-                                        const SizedBox(width: 6),
-
-                                        // Mini-Map Toggle Pill
-                                        _HudPillButton(
-                                          icon: Icons.map_rounded,
-                                          iconColor: _showMiniMap
-                                              ? const Color(0xFF34D399)
-                                              : Colors.white60,
-                                          label: 'Map',
-                                          borderColor: _showMiniMap
-                                              ? const Color(0xFF34D399)
-                                                  .withOpacity(0.5)
-                                              : Colors.white24,
-                                          onTap: () => setState(() {
-                                            _showMiniMap = !_showMiniMap;
-                                          }),
-                                        ),
-                                      ],
+                                      ),
                                     ),
                                   ),
 
-                                  // Live Campus Announcement Banner (`📢` broadcast from Teacher Moderation Console)
+                                  // Live Campus Announcement Banner (`📢`)
                                   if (activeAnnouncement != null &&
                                       activeAnnouncement.isNotEmpty) ...[
                                     const SizedBox(height: 6),
                                     Container(
+                                      constraints: BoxConstraints(
+                                        maxWidth: screenSize.width * 0.62,
+                                      ),
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 7),
+                                          horizontal: 10, vertical: 6),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFF422006)
-                                            .withOpacity(0.95),
+                                            .withValues(alpha: 0.94),
                                         borderRadius: BorderRadius.circular(12),
                                         border: Border.all(
                                           color: const Color(0xFFFACC15),
-                                          width: 1.5,
+                                          width: 1.4,
                                         ),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           const Text('📢',
-                                              style: TextStyle(fontSize: 15)),
-                                          const SizedBox(width: 7),
+                                              style: TextStyle(fontSize: 13)),
+                                          const SizedBox(width: 6),
                                           Flexible(
                                             child: Text(
                                               '[$announcementSender]: $activeAnnouncement',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
                                               style: GoogleFonts.inter(
                                                 color:
                                                     const Color(0xFFFEF08A),
-                                                fontSize: 11.5,
+                                                fontSize: 11,
                                                 fontWeight: FontWeight.w800,
                                               ),
                                             ),
@@ -2288,20 +2640,22 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                     ),
                                   ],
 
-                                  // Active Zone Proximity Banner under Top HUD
+                                  // Clean Compact Proximity Hint Banner (only when standing next to a station)
                                   if (_highlightedZone != null) ...[
                                     const SizedBox(height: 6),
                                     Container(
+                                      constraints: BoxConstraints(
+                                        maxWidth: screenSize.width * 0.60,
+                                      ),
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 6),
+                                          horizontal: 10, vertical: 5),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFF0F172A)
-                                            .withOpacity(0.90),
-                                        borderRadius: BorderRadius.circular(12),
+                                        color: const Color(0xE0111827),
+                                        borderRadius: BorderRadius.circular(11),
                                         border: Border.all(
                                           color: Color(
                                               _highlightedZone!.accentColor),
-                                          width: 1.4,
+                                          width: 1.3,
                                         ),
                                       ),
                                       child: Row(
@@ -2311,12 +2665,14 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                             Icons.place_rounded,
                                             color: Color(
                                                 _highlightedZone!.accentColor),
-                                            size: 15,
+                                            size: 14,
                                           ),
-                                          const SizedBox(width: 6),
+                                          const SizedBox(width: 5),
                                           Flexible(
                                             child: Text(
-                                              '${_highlightedZone!.label} — ${_highlightedZone!.subtitle}',
+                                              _highlightedZone!.label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: GoogleFonts.inter(
                                                 color: Colors.white,
                                                 fontSize: 11,
@@ -2337,8 +2693,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                         // 3. Top-Right Compact Campus Mini-Map Radar
                         if (_showMiniMap)
                           Positioned(
-                            top: isLandscape ? 54 : 62,
-                            right: 12,
+                            top: 8,
+                            right: 10,
                             child: SafeArea(
                               bottom: false,
                               child: _LobbyMiniMapRadar(
@@ -2367,6 +2723,10 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                   setState(() {
                                     _tapPulseTarget = worldTarget;
                                     _tapPulseProgress = 0.0;
+                                    _pendingZoneToTrigger = null;
+                                    _playerSportActivity =
+                                        PlayerSportActivity.none;
+                                    _playerSportSide = 0;
                                     if (path.isNotEmpty) {
                                       if (_activeRestSpot != null) {
                                         _playerPos =
@@ -2402,7 +2762,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                           ),
                         ),
 
-                        // 5. Bottom-Right On-Screen "Interact" + Sit/Nap/Sleep + Thought Bubble Cluster
+                        // 5. Bottom-Right On-Screen "Interact" + Sit/Nap/Sleep + Sports + Thought Bubble Cluster
                         Positioned(
                           right: isLandscape ? 18 : 12,
                           bottom: isLandscape ? 18 : 16,
@@ -2416,6 +2776,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                               child: SchoolLobbyInteractCluster(
                                 activeZone: _highlightedZone,
                                 playerRestState: _playerRestState,
+                                playerSportActivity: _playerSportActivity,
                                 nearbyRestSpot: nearbyRestSpot,
                                 onInteract: _triggerInteract,
                                 onWave: _triggerWave,
@@ -2423,6 +2784,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                     _openThoughtBubbleModal(),
                                 onChangeRestState: (nextState) =>
                                     _setPlayerRestState(nextState),
+                                onLeaveSport: _leaveSportActivity,
                                 onZoomIn: () => setState(() {
                                   _userAdjustedZoom = true;
                                   _cameraZoom =
@@ -2457,46 +2819,202 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   }
 }
 
-class _HudPillButton extends StatelessWidget {
+class _MenuSectionHeader extends StatelessWidget {
+  final String title;
+  const _MenuSectionHeader({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: GoogleFonts.outfit(
+        color: const Color(0xFF94A3B8),
+        fontSize: 10.5,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.1,
+      ),
+    );
+  }
+}
+
+class _CampusMenuTile extends StatelessWidget {
+  final double width;
   final IconData icon;
-  final Color iconColor;
-  final String label;
-  final Color borderColor;
+  final Color accent;
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
-  const _HudPillButton({
+  const _CampusMenuTile({
+    required this.width,
     required this.icon,
-    this.iconColor = Colors.white,
-    required this.label,
-    required this.borderColor,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF0F172A).withOpacity(0.88),
-      borderRadius: BorderRadius.circular(99),
+      color: const Color(0xFF1E293B),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          width: width,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(color: borderColor, width: 1.25),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: accent.withValues(alpha: 0.45),
+              width: 1.1,
+            ),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: iconColor, size: 15),
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: accent, size: 17),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        color: Colors.white60,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DaylightChoiceChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _DaylightChoiceChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected
+                ? const Color(0xFFFACC15).withValues(alpha: 0.22)
+                : const Color(0xFF0F172A),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? const Color(0xFFFACC15) : Colors.white12,
+              width: selected ? 1.4 : 1.0,
+            ),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.outfit(
+              color: selected ? const Color(0xFFFEF08A) : Colors.white70,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactToggleChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _CompactToggleChip({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: active
+          ? const Color(0xFF1E293B)
+          : const Color(0xFF0F172A),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active
+                  ? const Color(0xFF34D399).withValues(alpha: 0.55)
+                  : Colors.white12,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                color: active ? const Color(0xFF34D399) : Colors.white54,
+                size: 15,
+              ),
               const SizedBox(width: 5),
-              Text(
-                label,
-                style: GoogleFonts.inter(
-                  color: Colors.white,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -2526,30 +3044,32 @@ class _LobbyMiniMapRadar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mapW = isCompact ? 112.0 : 136.0;
-    final mapH = mapW * (kLobbyWorldHeight / kLobbyWorldWidth);
+    final bounds = currentRoom.roomBounds;
+    final mapW = isCompact ? 102.0 : 122.0;
+    final aspect = (bounds.height / math.max(1.0, bounds.width)).clamp(0.45, 1.0);
+    final mapH = mapW * aspect;
 
     return GestureDetector(
       onTapDown: (d) {
-        final wx = (d.localPosition.dx / mapW * kLobbyWorldWidth)
-            .clamp(48.0, kLobbyWorldWidth - 48.0);
-        final wy = (d.localPosition.dy / mapH * kLobbyWorldHeight)
-            .clamp(96.0, kLobbyWorldHeight - 48.0);
+        final wx = (bounds.left + (d.localPosition.dx / mapW) * bounds.width)
+            .clamp(bounds.left + 20.0, bounds.right - 20.0);
+        final wy = (bounds.top + (d.localPosition.dy / mapH) * bounds.height)
+            .clamp(bounds.top + 20.0, bounds.bottom - 20.0);
         onTapWorldPoint(Offset(wx, wy));
       },
       child: Container(
         width: mapW,
         height: mapH,
         decoration: BoxDecoration(
-          color: const Color(0xFF0F172A).withOpacity(0.86),
+          color: const Color(0xFF0F172A).withValues(alpha: 0.86),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: Color(currentRoom.accentColor).withOpacity(0.65),
+            color: Color(currentRoom.accentColor).withValues(alpha: 0.65),
             width: 1.4,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.45),
+              color: Colors.black.withValues(alpha: 0.45),
               blurRadius: 8,
               offset: const Offset(0, 3),
             ),
@@ -2587,90 +3107,84 @@ class _MiniMapRadarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final sx = size.width / kLobbyWorldWidth;
-    final sy = size.height / kLobbyWorldHeight;
+    final bounds = currentRoom.roomBounds;
+    final sx = size.width / math.max(1.0, bounds.width);
+    final sy = size.height / math.max(1.0, bounds.height);
 
-    if (currentRoom == LobbyRoomId.mainLobby) {
-      canvas.drawRect(
-        Rect.fromLTWH(44 * sx, 92 * sy, 460 * sx, 190 * sy),
-        Paint()..color = const Color(0xFF38BDF8).withOpacity(0.28),
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(620 * sx, 92 * sy, 296 * sx, 170 * sy),
-        Paint()..color = const Color(0xFFF59E0B).withOpacity(0.32),
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(1060 * sx, 92 * sy, 420 * sx, 190 * sy),
-        Paint()..color = const Color(0xFFFBBF24).withOpacity(0.28),
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(76 * sx, 430 * sy, 680 * sx, 560 * sy),
-        Paint()..color = const Color(0xFF10B981).withOpacity(0.22),
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(880 * sx, 460 * sy, 580 * sx, 560 * sy),
-        Paint()..color = const Color(0xFFA855F7).withOpacity(0.28),
-      );
-
-      for (var i = 0; i < subjectChests.length; i++) {
-        final pos = subjectChestPosition(i);
-        canvas.drawCircle(
-          Offset(pos.dx * sx, pos.dy * sy),
-          2.6,
-          Paint()..color = Color(subjectChests[i].colorValue),
+    Offset toMap(Offset world) => Offset(
+          ((world.dx - bounds.left) * sx).clamp(3.0, size.width - 3.0),
+          ((world.dy - bounds.top) * sy).clamp(3.0, size.height - 3.0),
         );
-      }
-    } else {
-      // Sub-room radar tint
-      canvas.drawRect(
-        Rect.fromLTWH(40 * sx, 90 * sy, (kLobbyWorldWidth - 80) * sx,
-            (kLobbyWorldHeight - 130) * sy),
-        Paint()..color = Color(currentRoom.accentColor).withOpacity(0.22),
-      );
-    }
+
+    // Subtle room tint
+    canvas.drawRect(
+      Rect.fromLTWH(2, 2, size.width - 4, size.height - 4),
+      Paint()..color = Color(currentRoom.accentColor).withValues(alpha: 0.18),
+    );
 
     // Draw guided walk paths on the Mini-Map Radar
     for (final seg in walkPathsForRoom(currentRoom)) {
+      final tl = toMap(seg.rect.topLeft);
+      final br = toMap(seg.rect.bottomRight);
       canvas.drawRect(
-        Rect.fromLTWH(
-          seg.rect.left * sx,
-          seg.rect.top * sy,
-          seg.rect.width * sx,
-          seg.rect.height * sy,
-        ),
-        Paint()..color = const Color(0xFFFACC15).withOpacity(0.28),
+        Rect.fromLTRB(tl.dx, tl.dy, br.dx, br.dy),
+        Paint()..color = const Color(0xFFFACC15).withValues(alpha: 0.28),
       );
+    }
+
+    // Draw Door markers on radar
+    for (final z in staticZonesForRoom(currentRoom)) {
+      if (z.kind == InteractiveZoneKind.doorPortal) {
+        final pt = toMap(z.center);
+        canvas.drawCircle(
+          pt,
+          3.0,
+          Paint()..color = Color(z.accentColor),
+        );
+      }
+    }
+
+    // Draw Grade 11 / Grade 12 Subject Chests inside their respective classrooms
+    if (currentRoom.isClassroom) {
+      final gradeChests = LobbyDataService.instance
+          .subjectChestsForGrade(currentRoom.classroomGradeLevel ?? 11);
+      for (var i = 0; i < gradeChests.length; i++) {
+        final pt = toMap(subjectChestPosition(i));
+        canvas.drawCircle(
+          pt,
+          2.6,
+          Paint()..color = Color(gradeChests[i].colorValue),
+        );
+      }
     }
 
     // Live Remote Players glowing green/gold dots on Mini-Map Radar
     for (final rp in remotePlayers) {
-      final rpx = (rp.currentPos.dx * sx).clamp(4.0, size.width - 4.0);
-      final rpy = (rp.currentPos.dy * sy).clamp(4.0, size.height - 4.0);
+      final pt = toMap(rp.currentPos);
       final dotColor =
           rp.isFaculty ? const Color(0xFFFACC15) : const Color(0xFF34D399);
       canvas.drawCircle(
-        Offset(rpx, rpy),
-        4.6,
-        Paint()..color = dotColor.withOpacity(0.45),
+        pt,
+        4.4,
+        Paint()..color = dotColor.withValues(alpha: 0.45),
       );
       canvas.drawCircle(
-        Offset(rpx, rpy),
-        2.5,
+        pt,
+        2.3,
         Paint()..color = dotColor,
       );
     }
 
     // Player glowing dot
-    final px = (playerPos.dx * sx).clamp(4.0, size.width - 4.0);
-    final py = (playerPos.dy * sy).clamp(4.0, size.height - 4.0);
+    final playerPt = toMap(playerPos);
     canvas.drawCircle(
-      Offset(px, py),
-      5.5,
-      Paint()..color = const Color(0xFF38BDF8).withOpacity(0.38),
+      playerPt,
+      5.2,
+      Paint()..color = const Color(0xFF38BDF8).withValues(alpha: 0.40),
     );
     canvas.drawCircle(
-      Offset(px, py),
-      3.0,
+      playerPt,
+      2.8,
       Paint()..color = Colors.white,
     );
   }

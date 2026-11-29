@@ -519,6 +519,111 @@ class ApiService {
     return (success: false, accountDeleted: false, revision: revision);
   }
 
+  /// Fetches all claimed Grade 11 & Grade 12 classroom desks and custom SpriteCast
+  /// table designs so every student sees classmates' desk designs even when offline.
+  Future<List<Map<String, dynamic>>> getClassroomDesks() async {
+    try {
+      final res = await postAction('getClassroomDesks', const {});
+      if (res['success'] == true && res['desks'] is List) {
+        return (res['desks'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+      final msg = (res['message']?.toString() ?? '').toLowerCase();
+      if (msg.contains('unknown action')) {
+        final fallbackRaw =
+            await getLobbyCloudData('999999004_classroom_desks');
+        if (fallbackRaw != null && fallbackRaw.trim().isNotEmpty) {
+          final decoded = jsonDecode(fallbackRaw);
+          if (decoded is Map && decoded['desks'] is List) {
+            return (decoded['desks'] as List)
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          }
+        }
+      }
+    } catch (_) {}
+    return const <Map<String, dynamic>>[];
+  }
+
+  /// Atomically claims (or updates table decor on) a Grade 11 / Grade 12 classroom desk
+  /// in the Master Google Sheet's `Classroom Desks` tab (with transparent fallback slot).
+  Future<({bool success, bool conflict, String? ownerNickname})>
+      claimClassroomDesk({
+    required String deskSpotId,
+    required String classroomId,
+    required String userId,
+    required String nickname,
+    required String decorCompact,
+    int revision = 1,
+  }) async {
+    final cleanUser = userId.trim();
+    final cleanDesk = deskSpotId.trim();
+    if (cleanUser.isEmpty || cleanUser == 'guest' || cleanDesk.isEmpty) {
+      return (success: false, conflict: false, ownerNickname: null);
+    }
+    try {
+      final res = await postAction('claimClassroomDesk', {
+        'deskSpotId': cleanDesk,
+        'classroomId': classroomId,
+        'userId': cleanUser,
+        'nickname': nickname.trim(),
+        'decorCompact': decorCompact,
+        'revision': revision,
+      });
+      if (res['conflict'] == true) {
+        return (
+          success: false,
+          conflict: true,
+          ownerNickname: res['ownerNickname']?.toString(),
+        );
+      }
+      if (res['success'] == true) {
+        return (success: true, conflict: false, ownerNickname: null);
+      }
+      final msg = (res['message']?.toString() ?? '').toLowerCase();
+      if (msg.contains('unknown action')) {
+        final existing = await getClassroomDesks();
+        for (final row in existing) {
+          if (row['deskSpotId']?.toString() == cleanDesk &&
+              row['userId']?.toString() != cleanUser) {
+            return (
+              success: false,
+              conflict: true,
+              ownerNickname: row['nickname']?.toString(),
+            );
+          }
+        }
+        final updated = existing
+            .where((r) =>
+                r['userId']?.toString() != cleanUser &&
+                r['deskSpotId']?.toString() != cleanDesk)
+            .toList()
+          ..add(<String, dynamic>{
+            'deskSpotId': cleanDesk,
+            'classroomId': classroomId,
+            'userId': cleanUser,
+            'nickname': nickname.trim(),
+            'decorCompact': decorCompact,
+            'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+            'revision': revision,
+          });
+        final saved = await saveLobbyCloudData(
+          slotKey: '999999004_classroom_desks',
+          dataJson: jsonEncode(<String, dynamic>{'desks': updated}),
+        );
+        return (
+          success: saved['success'] == true,
+          conflict: false,
+          ownerNickname: null,
+        );
+      }
+    } catch (_) {}
+    return (success: false, conflict: false, ownerNickname: null);
+  }
+
   // ─────────────────────────────────────────────────────────────
   //  SCANNER BOOTSTRAP ("Reference" Col C) & BATCH SYNC (FACULTY ONLY)
   // ─────────────────────────────────────────────────────────────

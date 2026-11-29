@@ -486,25 +486,26 @@ class AvatarSpriteCache {
 
     final data = await rootBundle.load(assetPath);
     final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
-    final frame = await codec.getNextFrame();
-    _rawAssetCache[assetPath] = frame.image;
-    return frame.image;
+    try {
+      final frame = await codec.getNextFrame();
+      _rawAssetCache[assetPath] = frame.image;
+      return frame.image;
+    } finally {
+      codec.dispose();
+    }
   }
 
-  static const int kMaxCompositedCacheEntries = 24;
+  static const int kMaxCompositedCacheEntries = 64;
 
   void _storeCompositedLook(String key, ui.Image image) {
     _compositedLookCache.remove(key);
     _compositedLookCache[key] = image;
     while (_compositedLookCache.length > kMaxCompositedCacheEntries) {
       final oldestKey = _compositedLookCache.keys.first;
-      final evicted = _compositedLookCache.remove(oldestKey);
-      // Only dispose textures we composited ourselves (never shared raw asset sheets!)
-      if (evicted != null && !_rawAssetCache.values.contains(evicted)) {
-        try {
-          evicted.dispose();
-        } catch (_) {}
-      }
+      // Evict from map without calling .dispose() on ui.Image handles that may
+      // still be actively painted by mounted widgets or remote avatars; Dart's
+      // native Finalizer reclaims unreferenced GPU textures safely.
+      _compositedLookCache.remove(oldestKey);
     }
   }
 
@@ -580,6 +581,7 @@ class PixelAvatarPreview extends StatefulWidget {
 class _PixelAvatarPreviewState extends State<PixelAvatarPreview> {
   ui.Image? _sheet;
   int _stepFrame = 0;
+  int _loadGeneration = 0;
   Timer? _animTimer;
 
   @override
@@ -617,10 +619,11 @@ class _PixelAvatarPreviewState extends State<PixelAvatarPreview> {
   }
 
   Future<void> _loadSheet() async {
+    final gen = ++_loadGeneration;
     try {
       final sheet =
           await AvatarSpriteCache.instance.resolveLookSpriteSheet(widget.look);
-      if (mounted) {
+      if (mounted && gen == _loadGeneration) {
         setState(() => _sheet = sheet);
       }
     } catch (_) {}
@@ -695,6 +698,7 @@ Future<LobbyAvatarCustomizationResult?> showLobbyAvatarCustomizerModal({
   required LobbyAvatarLook initialLook,
   required String initialNickname,
   required bool isFaculty,
+  String? studentId,
   String? equippedBadgeIcon,
   bool isFirstTimeOnboarding = false,
 }) {
@@ -708,6 +712,7 @@ Future<LobbyAvatarCustomizationResult?> showLobbyAvatarCustomizerModal({
       initialLook: initialLook,
       initialNickname: initialNickname,
       isFaculty: isFaculty,
+      studentId: studentId,
       equippedBadgeIcon: equippedBadgeIcon,
       isFirstTimeOnboarding: isFirstTimeOnboarding,
     ),
@@ -718,6 +723,7 @@ class _LobbyAvatarCustomizerSheet extends StatefulWidget {
   final LobbyAvatarLook initialLook;
   final String initialNickname;
   final bool isFaculty;
+  final String? studentId;
   final String? equippedBadgeIcon;
   final bool isFirstTimeOnboarding;
 
@@ -725,6 +731,7 @@ class _LobbyAvatarCustomizerSheet extends StatefulWidget {
     required this.initialLook,
     required this.initialNickname,
     required this.isFaculty,
+    this.studentId,
     this.equippedBadgeIcon,
     required this.isFirstTimeOnboarding,
   });
@@ -1189,6 +1196,10 @@ class _LobbyAvatarCustomizerSheetState
                   context: context,
                   currentLook: _look,
                   isFaculty: widget.isFaculty,
+                  studentId: widget.studentId,
+                  studentName: _nicknameCtrl.text.trim().isNotEmpty
+                      ? _nicknameCtrl.text.trim()
+                      : widget.initialNickname,
                 );
                 if (updated != null && mounted) {
                   setState(() => _look = updated);

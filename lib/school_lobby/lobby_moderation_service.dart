@@ -50,12 +50,14 @@ class LobbyModerationService extends ChangeNotifier {
       .toList();
 
   final Set<LobbyRoomId> _mutedRooms = <LobbyRoomId>{};
+  int _mutedRoomsTimestampMs = 0;
   String? _activeAnnouncement;
   String _announcementSender = 'Faculty';
   int _announcementTimestampMs = 0;
   int _announcementUntilMs = 0;
 
   Set<LobbyRoomId> get mutedRooms => Set<LobbyRoomId>.unmodifiable(_mutedRooms);
+  int get mutedRoomsTimestampMs => _mutedRoomsTimestampMs;
 
   String? get activeAnnouncement {
     if (_activeAnnouncement == null || _activeAnnouncement!.isEmpty) {
@@ -101,6 +103,7 @@ class LobbyModerationService extends ChangeNotifier {
     } else {
       _mutedRooms.add(room);
     }
+    _mutedRoomsTimestampMs = DateTime.now().millisecondsSinceEpoch;
     notifyListeners();
   }
 
@@ -110,6 +113,7 @@ class LobbyModerationService extends ChangeNotifier {
     } else {
       _mutedRooms.remove(room);
     }
+    _mutedRoomsTimestampMs = DateTime.now().millisecondsSinceEpoch;
     notifyListeners();
   }
 
@@ -135,28 +139,36 @@ class LobbyModerationService extends ChangeNotifier {
   /// Applies moderation state received from a Faculty member over `LobbyPresenceService`.
   void applyRemoteFacultyModeration({
     required String mutedRoomsCsv,
+    int? mutedRoomsTsMs,
     String? announcementText,
     String? announcementSender,
     int? announcementTsMs,
   }) {
     var changed = false;
-    final parsedRooms = <LobbyRoomId>{};
-    if (mutedRoomsCsv.trim().isNotEmpty) {
-      for (final part in mutedRoomsCsv.split(',')) {
-        final clean = part.trim();
-        for (final r in LobbyRoomId.values) {
-          if (r.name == clean) {
-            parsedRooms.add(r);
+    final incomingMuteTs = mutedRoomsTsMs ?? 0;
+    if (incomingMuteTs >= _mutedRoomsTimestampMs &&
+        (incomingMuteTs > 0 || _mutedRoomsTimestampMs == 0)) {
+      if (incomingMuteTs > _mutedRoomsTimestampMs) {
+        _mutedRoomsTimestampMs = incomingMuteTs;
+      }
+      final parsedRooms = <LobbyRoomId>{};
+      if (mutedRoomsCsv.trim().isNotEmpty) {
+        for (final part in mutedRoomsCsv.split(',')) {
+          final clean = part.trim();
+          for (final r in LobbyRoomId.values) {
+            if (r.name == clean) {
+              parsedRooms.add(r);
+            }
           }
         }
       }
-    }
-    if (_mutedRooms.length != parsedRooms.length ||
-        !_mutedRooms.containsAll(parsedRooms)) {
-      _mutedRooms
-        ..clear()
-        ..addAll(parsedRooms);
-      changed = true;
+      if (_mutedRooms.length != parsedRooms.length ||
+          !_mutedRooms.containsAll(parsedRooms)) {
+        _mutedRooms
+          ..clear()
+          ..addAll(parsedRooms);
+        changed = true;
+      }
     }
 
     if (announcementTsMs != null &&

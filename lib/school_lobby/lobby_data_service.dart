@@ -6,10 +6,67 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/portal_models.dart';
 import '../services/api_service.dart';
+import '../services/session_service.dart';
 import 'account_save_sync_service.dart';
 import 'lobby_exam_bank.dart';
 import 'lobby_shop_service.dart';
 import 'sovereign_story_data.dart';
+
+/// Persistent + real-time record of a student's claimed Grade 11 or Grade 12
+/// Classroom Desk and custom SpriteCast table decorations (`Classroom Desks` sheet + MQTT).
+class ClaimedClassroomDeskEntry {
+  final String deskSpotId;
+  final String classroomId; // 'grade11Classroom' | 'grade12Classroom'
+  final String userId;
+  final String nickname;
+  final LobbyTableDecorConfig decor;
+  final int updatedAtMs;
+  final int revision;
+
+  const ClaimedClassroomDeskEntry({
+    required this.deskSpotId,
+    required this.classroomId,
+    required this.userId,
+    required this.nickname,
+    this.decor = const LobbyTableDecorConfig(),
+    this.updatedAtMs = 0,
+    this.revision = 1,
+  });
+
+  factory ClaimedClassroomDeskEntry.fromJson(Map<String, dynamic> json) {
+    final spotId = json['deskSpotId']?.toString().trim() ?? '';
+    final rawRoom = json['classroomId']?.toString().trim() ?? '';
+    final resolvedRoom = rawRoom.isNotEmpty
+        ? rawRoom
+        : (spotId.startsWith('rest_g12_')
+            ? 'grade12Classroom'
+            : 'grade11Classroom');
+    final decor = json['decor'] is Map
+        ? LobbyTableDecorConfig.fromJson(
+            Map<String, dynamic>.from(json['decor'] as Map),
+          )
+        : LobbyTableDecorConfig.decodeCompact(json['decorCompact']?.toString());
+    return ClaimedClassroomDeskEntry(
+      deskSpotId: spotId,
+      classroomId: resolvedRoom,
+      userId: json['userId']?.toString().trim() ?? '',
+      nickname: json['nickname']?.toString().trim() ?? 'Student',
+      decor: decor,
+      updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
+      revision: (json['revision'] as num?)?.toInt() ?? 1,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'deskSpotId': deskSpotId,
+        'classroomId': classroomId,
+        'userId': userId,
+        'nickname': nickname,
+        'decorCompact': decor.encodeCompact(),
+        'updatedAtMs': updatedAtMs,
+        'revision': revision,
+      };
+}
 
 /// Selectable pixel-style badge presets for Teacher "+ Post an Activity" & Student Achievements.
 class LobbyBadgePreset {
@@ -322,6 +379,7 @@ class SubjectChest {
   final String subjectName; // Subject Code e.g. 'PGP', 'UCSP', 'PPG', 'PKLP TERM 2', 'PHILO'
   final String fullTitle; // Full Subject Name from MIS Control Sheet Column A
   final int colorValue;
+  final int gradeLevel; // 11 (Grade 11 Classroom) or 12 (Grade 12 Classroom)
   final List<LobbyReviewerItem> reviewers;
 
   const SubjectChest({
@@ -329,6 +387,7 @@ class SubjectChest {
     required this.subjectName,
     this.fullTitle = '',
     required this.colorValue,
+    this.gradeLevel = 11,
     required this.reviewers,
   });
 
@@ -336,6 +395,7 @@ class SubjectChest {
     String? subjectName,
     String? fullTitle,
     int? colorValue,
+    int? gradeLevel,
     List<LobbyReviewerItem>? reviewers,
   }) {
     return SubjectChest(
@@ -343,6 +403,7 @@ class SubjectChest {
       subjectName: subjectName ?? this.subjectName,
       fullTitle: fullTitle ?? this.fullTitle,
       colorValue: colorValue ?? this.colorValue,
+      gradeLevel: gradeLevel ?? this.gradeLevel,
       reviewers: reviewers ?? this.reviewers,
     );
   }
@@ -355,11 +416,19 @@ class SubjectChest {
             )
             .toList() ??
         const <LobbyReviewerItem>[];
+    final subjCode = json['subjectName']?.toString() ?? 'SUBJECT';
+    final title = json['fullTitle']?.toString() ?? '';
+    final explicitGrade = (json['gradeLevel'] as num?)?.toInt();
     return SubjectChest(
       id: json['id']?.toString() ?? '',
-      subjectName: json['subjectName']?.toString() ?? 'SUBJECT',
-      fullTitle: json['fullTitle']?.toString() ?? '',
+      subjectName: subjCode,
+      fullTitle: title,
       colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF38BDF8,
+      gradeLevel: LobbyDataService.inferSubjectGradeLevel(
+        subjCode,
+        title,
+        explicitGrade: explicitGrade,
+      ),
       reviewers: revs,
     );
   }
@@ -369,6 +438,7 @@ class SubjectChest {
         'subjectName': subjectName,
         'fullTitle': fullTitle,
         'colorValue': colorValue,
+        'gradeLevel': gradeLevel,
         'reviewers': reviewers.map((r) => r.toJson()).toList(),
       };
 }
@@ -434,6 +504,8 @@ class StudentLobbyProgress {
   final List<String> answeredQuestionIds;
   final LobbyTableDecorConfig tableDecor;
   final String? assignedDeskSpotId;
+  final String? activeTreatId;
+  final int treatExpiresAtMs;
 
   const StudentLobbyProgress({
     this.xp = 0,
@@ -450,7 +522,14 @@ class StudentLobbyProgress {
     this.answeredQuestionIds = const [],
     this.tableDecor = const LobbyTableDecorConfig(),
     this.assignedDeskSpotId,
+    this.activeTreatId,
+    this.treatExpiresAtMs = 0,
   });
+
+  bool get hasActiveTreat =>
+      activeTreatId != null &&
+      activeTreatId!.isNotEmpty &&
+      DateTime.now().millisecondsSinceEpoch < treatExpiresAtMs;
 
   /// Spendable XP wallet in the Campus Cosmetics Shop (`xp - spentXp`).
   /// Spending XP in the shop never reduces lifetime `level` or `rankTitle`!
@@ -506,6 +585,9 @@ class StudentLobbyProgress {
     List<String>? answeredQuestionIds,
     LobbyTableDecorConfig? tableDecor,
     String? assignedDeskSpotId,
+    String? activeTreatId,
+    bool clearActiveTreat = false,
+    int? treatExpiresAtMs,
   }) {
     return StudentLobbyProgress(
       xp: xp ?? this.xp,
@@ -524,6 +606,10 @@ class StudentLobbyProgress {
       answeredQuestionIds: answeredQuestionIds ?? this.answeredQuestionIds,
       tableDecor: tableDecor ?? this.tableDecor,
       assignedDeskSpotId: assignedDeskSpotId ?? this.assignedDeskSpotId,
+      activeTreatId:
+          clearActiveTreat ? null : (activeTreatId ?? this.activeTreatId),
+      treatExpiresAtMs:
+          clearActiveTreat ? 0 : (treatExpiresAtMs ?? this.treatExpiresAtMs),
     );
   }
 
@@ -589,6 +675,10 @@ class StudentLobbyProgress {
       assignedDeskSpotId: json['assignedDeskSpotId']?.toString().trim().isNotEmpty == true
           ? json['assignedDeskSpotId'].toString().trim()
           : null,
+      activeTreatId: json['activeTreatId']?.toString().trim().isNotEmpty == true
+          ? json['activeTreatId'].toString().trim()
+          : null,
+      treatExpiresAtMs: (json['treatExpiresAtMs'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -607,12 +697,15 @@ class StudentLobbyProgress {
         'answeredQuestionIds': answeredQuestionIds,
         'tableDecor': tableDecor.toJson(),
         if (assignedDeskSpotId != null) 'assignedDeskSpotId': assignedDeskSpotId,
+        if (activeTreatId != null) 'activeTreatId': activeTreatId,
+        if (treatExpiresAtMs > 0) 'treatExpiresAtMs': treatExpiresAtMs,
       };
 }
 
 /// Central reactive service managing:
 /// - MIS Control Sheet (`Subject Enrollment`) active vs. finished subject filtering
 /// - Strict Student Enrollment filtering for Subject Chests, Quest Activities, Reviewers & Quizzes
+/// - Persistent & Real-Time Shared Grade 11 / Grade 12 Classroom Desk Registry
 /// - Teacher Content & Link Manager with Live Google Drive Cloud Manifest Sync (`999999001`)
 /// - Thought Bubble Chat history & peer replies
 class LobbyDataService extends ChangeNotifier {
@@ -623,6 +716,8 @@ class LobbyDataService extends ChangeNotifier {
   static const String _kSubjectChestsKey = 'mis_school_lobby_subject_chests_v4';
   static const String _kQuizQuestionsKey = 'mis_school_lobby_quiz_questions_v3';
   static const String _kProgressPrefix = 'mis_school_lobby_progress_v1_';
+  static const String _kClaimedDesksRegistryKey =
+      'mis_classroom_desks_registry_v1';
   static const String _kCloudManifestId = '999999001';
 
   /// 24-hour refresh interval per student for each Small Mystery Chest (86,400,000 ms).
@@ -643,6 +738,8 @@ class LobbyDataService extends ChangeNotifier {
   List<MiniQuizQuestion> _quizQuestions = [];
   StudentLobbyProgress _progress = const StudentLobbyProgress();
   final List<LobbyThoughtMessage> _thoughtMessages = [];
+  final Map<String, ClaimedClassroomDeskEntry> _claimedDesksBySpotId =
+      <String, ClaimedClassroomDeskEntry>{};
 
   bool get isInitialized => _initialized;
   bool get isSyncingDriveReviewers => _isSyncingDriveReviewers;
@@ -653,6 +750,10 @@ class LobbyDataService extends ChangeNotifier {
   StudentLobbyProgress get progress => _progress;
   List<LobbyThoughtMessage> get thoughtMessages =>
       List.unmodifiable(_thoughtMessages);
+  Map<String, ClaimedClassroomDeskEntry> get claimedDesksBySpotId =>
+      Map<String, ClaimedClassroomDeskEntry>.unmodifiable(
+        _claimedDesksBySpotId,
+      );
 
   /// Visible subject names (plus legacy `'KASAYSAYAN'` alias when `'PKLP TERM 2'` is visible).
   List<String> get subjectNames {
@@ -666,12 +767,60 @@ class LobbyDataService extends ChangeNotifier {
   /// Alias for `quizQuestions` used by tests.
   List<MiniQuizQuestion> get allReviewerQuestions => quizQuestions;
 
+  /// Infers whether a subject belongs in Grade 11 (`11`) or Grade 12 (`12`).
+  /// Teachers can override any chest's grade level from the Link Manager anytime.
+  static int inferSubjectGradeLevel(
+    String rawCode, [
+    String rawTitle = '',
+    int? explicitGrade,
+  ]) {
+    if (explicitGrade == 11 || explicitGrade == 12) return explicitGrade!;
+    final upperCode = normalizeSubjectCode(rawCode, rawTitle);
+    final upperCombined = '$upperCode ${rawTitle.toUpperCase()}';
+    if (upperCombined.contains('GRADE 12') || upperCombined.contains('G12')) {
+      return 12;
+    }
+    if (upperCombined.contains('GRADE 11') || upperCombined.contains('G11')) {
+      return 11;
+    }
+    if (upperCode == 'PPG' || upperCode == 'PGP') return 12;
+    return 11;
+  }
+
+  /// Infers a student's primary SHS Grade Level (`11` or `12`) from their enrolled subjects.
+  static int inferStudentGradeLevel(UserSession session) {
+    if (session.isFaculty) return 12;
+    var g11 = 0;
+    var g12 = 0;
+    for (final s in session.subjects) {
+      final g = inferSubjectGradeLevel(s.code, s.name);
+      if (g == 12) {
+        g12++;
+      } else {
+        g11++;
+      }
+    }
+    if (g12 > 0 && g12 >= g11) return 12;
+    return 11;
+  }
+
+  /// Returns visible Subject Chests assigned to [gradeLevel] (`11` or `12`).
+  List<SubjectChest> subjectChestsForGrade(int gradeLevel) {
+    return List<SubjectChest>.unmodifiable(
+      subjectChests.where((c) => c.gradeLevel == gradeLevel),
+    );
+  }
+
   /// Normalizes a subject code or alias to match the MIS Control Sheet `Subject Enrollment` codes.
   static String normalizeSubjectCode(String rawCode, [String rawName = '']) {
     final upper = rawCode.trim().toUpperCase();
     if (upper == 'KASAYSAYAN') return 'PKLP TERM 2';
     if (upper.isNotEmpty) return upper;
     final upperName = rawName.trim().toUpperCase();
+    if (upperName.contains('POLITICS AND GOVERNANCE') ||
+        upperName.contains('PPG')) {
+      return 'PPG';
+    }
     if (upperName.contains('GOVERNANCE') && upperName.contains('POLITICS')) {
       return 'PGP';
     }
@@ -846,6 +995,21 @@ class LobbyDataService extends ChangeNotifier {
       _progress = const StudentLobbyProgress();
     }
 
+    // 4b. Load locally cached shared Grade 11 / Grade 12 Classroom Desk Registry
+    final rawDesks = prefs.getString(_kClaimedDesksRegistryKey);
+    if (rawDesks != null && rawDesks.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawDesks) as List;
+        for (final item in decoded.whereType<Map>()) {
+          final entry =
+              ClaimedClassroomDeskEntry.fromJson(Map<String, dynamic>.from(item));
+          if (entry.deskSpotId.isNotEmpty && entry.userId.isNotEmpty) {
+            _claimedDesksBySpotId[entry.deskSpotId] = entry;
+          }
+        }
+      } catch (_) {}
+    }
+
     // 5. Apply session enrollment filter if provided
     if (session != null) {
       applyUserEnrollmentFilter(
@@ -939,8 +1103,11 @@ class LobbyDataService extends ChangeNotifier {
       // 2. Pull Teacher's live Cloud Manifest (Activities & Reviewer Links)
       await _pullCloudManifest();
 
-      // 2b. Pull & merge Student's Cloud RPG & Shop Progress (`999999003_<studentId>`)
-      await _pullAndMergeCloudProgress();
+      // 2b. Pull & merge Student's Cloud RPG & Shop Progress (`Account Progress`)
+      await _pullAndMergeCloudProgress(session);
+
+      // 2c. Pull shared Grade 11 & Grade 12 Classroom Desks Registry so all peers' table designs show up!
+      await refreshClassroomDesksFromServer();
 
       // 3. Ensure every enrolled active subject has a SubjectChest ready
       var chestsChanged = false;
@@ -1528,15 +1695,11 @@ class LobbyDataService extends ChangeNotifier {
       return unanswered[idx];
     }
 
-    // All questions in this pool have been answered! Reset rotation for this pool.
-    final poolIds = pool.map((q) => q.id).toSet();
-    final retainedOtherSubjects = _progress.answeredQuestionIds
-        .where((id) => !poolIds.contains(id))
-        .toList();
-    _progress = _progress.copyWith(answeredQuestionIds: retainedOtherSubjects);
-    unawaited(_saveProgress());
-    final rng = math.Random();
-    return pool[rng.nextInt(pool.length)];
+    // All questions in this pool have been answered! Rotate cleanly without mutating during read.
+    final chestHash = smallChestId.codeUnits.fold<int>(0, (a, b) => a + b);
+    final idx =
+        (_progress.answeredQuestionIds.length + chestHash) % pool.length;
+    return pool[idx];
   }
 
   MiniQuizQuestion? drawRandomMysteryQuestion() {
@@ -1656,27 +1819,260 @@ class LobbyDataService extends ChangeNotifier {
     return true;
   }
 
-  /// Item #10: Updates and persists the student's equipped Classroom Table Space decorations.
-  Future<void> updateTableDecor(LobbyTableDecorConfig decor) async {
+  /// Updates and persists the student's equipped Classroom Table Space decorations,
+  /// updating the shared Classroom Desks registry so all classmates see the new design live!
+  Future<void> updateTableDecor(
+    LobbyTableDecorConfig decor, {
+    String? ownerNickname,
+  }) async {
     final safeDecor = LobbyShopService.instance.sanitizeTableDecorForUnlocked(
       decor,
       isFaculty: _isFaculty,
     );
     _progress = _progress.copyWith(tableDecor: safeDecor);
     await _saveProgress();
+
+    // Update the shared Classroom Desk registry if this student owns a desk
+    final deskId = _progress.assignedDeskSpotId;
+    if (deskId != null &&
+        deskId.isNotEmpty &&
+        !_isFaculty &&
+        _activeUserId != 'guest') {
+      final existing = _claimedDesksBySpotId[deskId];
+      final roomId = deskId.startsWith('rest_g12_')
+          ? 'grade12Classroom'
+          : 'grade11Classroom';
+      final resolvedNick = (ownerNickname != null && ownerNickname.trim().isNotEmpty)
+          ? ownerNickname.trim()
+          : (existing?.nickname ?? 'Student');
+      final nextRev = (existing?.revision ?? 0) + 1;
+      _claimedDesksBySpotId[deskId] = ClaimedClassroomDeskEntry(
+        deskSpotId: deskId,
+        classroomId: roomId,
+        userId: _activeUserId,
+        nickname: resolvedNick,
+        decor: safeDecor,
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+        revision: nextRev,
+      );
+      unawaited(_persistClaimedDesksRegistry());
+      unawaited(
+        ApiService.instance.claimClassroomDesk(
+          deskSpotId: deskId,
+          classroomId: roomId,
+          userId: _activeUserId,
+          nickname: resolvedNick,
+          decorCompact: safeDecor.encodeCompact(),
+          revision: nextRev,
+        ),
+      );
+    }
     notifyListeners();
   }
 
-  /// Assigns/claims a personal Classroom Desk (`rest_classroom_r1_c1`..`rest_classroom_r3_c4`)
-  /// for the active student and persists it locally + to the cloud so each student
-  /// owns their own seat rather than sharing a single hardcoded desk.
-  Future<void> setAssignedDeskSpotId(String deskSpotId) async {
+  /// Accepts Grade 11 (`rest_g11_desk_*`), Grade 12 (`rest_g12_desk_*`), or legacy (`rest_classroom_r*`) desk IDs.
+  static bool isValidClaimableDeskSpotId(String spotId) {
+    final clean = spotId.trim();
+    return clean.startsWith('rest_g11_desk_') ||
+        clean.startsWith('rest_g12_desk_') ||
+        clean.startsWith('rest_classroom_r');
+  }
+
+  /// Atomically claims a Grade 11 or Grade 12 Classroom Desk for the active student,
+  /// preventing seat stealing, releasing any previous desk owned by this student,
+  /// and syncing to both the shared `"Classroom Desks"` sheet & local cache!
+  Future<({bool success, bool conflict, String? ownerNickname})>
+      claimPersonalClassroomDesk({
+    required String deskSpotId,
+    required String nickname,
+  }) async {
     final clean = deskSpotId.trim();
-    if (!clean.startsWith('rest_classroom_r')) return;
-    if (_progress.assignedDeskSpotId == clean) return;
+    if (!isValidClaimableDeskSpotId(clean) || _isFaculty) {
+      return (success: false, conflict: false, ownerNickname: null);
+    }
+
+    // Local conflict check against known claimed desks registry
+    final existingAtSpot = _claimedDesksBySpotId[clean];
+    if (existingAtSpot != null &&
+        existingAtSpot.userId.isNotEmpty &&
+        existingAtSpot.userId != _activeUserId) {
+      return (
+        success: false,
+        conflict: true,
+        ownerNickname: existingAtSpot.nickname,
+      );
+    }
+
+    final roomId = clean.startsWith('rest_g12_')
+        ? 'grade12Classroom'
+        : 'grade11Classroom';
+    final cleanNick = nickname.trim().isEmpty ? 'Student' : nickname.trim();
+    final nextRev = (existingAtSpot?.revision ?? 0) + 1;
+
+    // Server conflict check when online (falls back cleanly when offline)
+    if (_activeUserId != 'guest') {
+      final serverRes = await ApiService.instance.claimClassroomDesk(
+        deskSpotId: clean,
+        classroomId: roomId,
+        userId: _activeUserId,
+        nickname: cleanNick,
+        decorCompact: _progress.tableDecor.encodeCompact(),
+        revision: nextRev,
+      );
+      if (serverRes.conflict) {
+        unawaited(refreshClassroomDesksFromServer());
+        return serverRes;
+      }
+    }
+
+    // Release any previous desk owned by this student
+    _claimedDesksBySpotId.removeWhere((_, v) => v.userId == _activeUserId);
+    _claimedDesksBySpotId[clean] = ClaimedClassroomDeskEntry(
+      deskSpotId: clean,
+      classroomId: roomId,
+      userId: _activeUserId,
+      nickname: cleanNick,
+      decor: _progress.tableDecor,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      revision: nextRev,
+    );
     _progress = _progress.copyWith(assignedDeskSpotId: clean);
+    await _persistClaimedDesksRegistry();
     await _saveProgress();
     notifyListeners();
+    return (success: true, conflict: false, ownerNickname: null);
+  }
+
+  /// Backward-compatible wrapper for claiming a personal desk by spot ID.
+  Future<void> setAssignedDeskSpotId(
+    String deskSpotId, {
+    String nickname = 'Student',
+  }) async {
+    final clean = deskSpotId.trim();
+    if (!isValidClaimableDeskSpotId(clean)) return;
+    if (_progress.assignedDeskSpotId == clean &&
+        _claimedDesksBySpotId[clean]?.userId == _activeUserId) {
+      return;
+    }
+    await claimPersonalClassroomDesk(deskSpotId: clean, nickname: nickname);
+  }
+
+  /// Pulls all claimed Grade 11 & Grade 12 desks from Google Sheets (`Classroom Desks` tab)
+  /// so classmates' custom table designs appear even when they are in another room or offline!
+  Future<void> refreshClassroomDesksFromServer() async {
+    try {
+      final rows = await ApiService.instance.getClassroomDesks();
+      if (rows.isEmpty) return;
+      var changed = false;
+      for (final raw in rows) {
+        final entry = ClaimedClassroomDeskEntry.fromJson(raw);
+        if (entry.deskSpotId.isEmpty || entry.userId.isEmpty) continue;
+        final prev = _claimedDesksBySpotId[entry.deskSpotId];
+        if (prev == null ||
+            entry.revision >= prev.revision ||
+            entry.updatedAtMs >= prev.updatedAtMs) {
+          // Ensure one desk per student in the registry
+          _claimedDesksBySpotId.removeWhere(
+            (k, v) => v.userId == entry.userId && k != entry.deskSpotId,
+          );
+          _claimedDesksBySpotId[entry.deskSpotId] = entry;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await _persistClaimedDesksRegistry();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// Live real-time upsert from `LobbyPresenceService` whenever an online peer broadcasts
+  /// their claimed classroom desk and custom `LobbyTableDecorConfig`!
+  void upsertRemoteClaimedDesk({
+    required String deskSpotId,
+    required String userId,
+    required String nickname,
+    required LobbyTableDecorConfig decor,
+  }) {
+    final cleanSpot = deskSpotId.trim();
+    final cleanUser = userId.trim();
+    if (!isValidClaimableDeskSpotId(cleanSpot) ||
+        cleanUser.isEmpty ||
+        cleanUser == 'guest') {
+      return;
+    }
+    final roomId = cleanSpot.startsWith('rest_g12_')
+        ? 'grade12Classroom'
+        : 'grade11Classroom';
+    final existing = _claimedDesksBySpotId[cleanSpot];
+    // Never let a stale remote heartbeat overwrite a different owner with a newer revision
+    if (existing != null &&
+        existing.userId == cleanUser &&
+        existing.nickname == nickname &&
+        existing.decor.encodeCompact() == decor.encodeCompact()) {
+      return;
+    }
+    _claimedDesksBySpotId.removeWhere(
+      (k, v) => v.userId == cleanUser && k != cleanSpot,
+    );
+    _claimedDesksBySpotId[cleanSpot] = ClaimedClassroomDeskEntry(
+      deskSpotId: cleanSpot,
+      classroomId: roomId,
+      userId: cleanUser,
+      nickname: nickname.trim().isEmpty ? 'Classmate' : nickname.trim(),
+      decor: decor,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      revision: (existing?.revision ?? 0) + 1,
+    );
+    unawaited(_persistClaimedDesksRegistry());
+    notifyListeners();
+  }
+
+  Future<void> _persistClaimedDesksRegistry() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kClaimedDesksRegistryKey,
+        jsonEncode(
+          _claimedDesksBySpotId.values.map((e) => e.toJson()).toList(),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  /// Purchases a Park street-food treat (Hotdog / Palamig) or Cafeteria meal/drink
+  /// using spendable XP (`availableXp`, never lowering Level; free for Faculty!)
+  /// and equips the visible held snack/drink prop on the student's avatar.
+  Future<bool> purchaseCampusTreat({
+    required String treatId,
+    required int xpCost,
+    int durationMs = 15 * 60 * 1000,
+  }) async {
+    final cleanId = treatId.trim();
+    if (cleanId.isEmpty) return false;
+    final cost = _isFaculty ? 0 : math.max(0, xpCost);
+    if (_progress.availableXp < cost) return false;
+    final expiresAt = DateTime.now().millisecondsSinceEpoch + durationMs;
+    _progress = _progress.copyWith(
+      spentXp: _progress.spentXp + cost,
+      activeTreatId: cleanId,
+      treatExpiresAtMs: expiresAt,
+    );
+    await _saveProgress();
+    notifyListeners();
+    return true;
+  }
+
+  /// Allows Faculty to reassign any Subject Reviewer Chest between Grade 11 and Grade 12 Classrooms.
+  Future<void> setSubjectChestGradeLevel(String chestId, int gradeLevel) async {
+    final clamped = gradeLevel == 12 ? 12 : 11;
+    final idx = _subjectChests.indexWhere((c) => c.id == chestId);
+    if (idx < 0 || _subjectChests[idx].gradeLevel == clamped) return;
+    _subjectChests[idx] = _subjectChests[idx].copyWith(gradeLevel: clamped);
+    final prefs = await SharedPreferences.getInstance();
+    await _saveSubjectChests(prefs);
+    notifyListeners();
+    unawaited(pushCloudManifest());
   }
 
   /// Story Mode ("Chronicles of the Sovereign"): Awards XP and unlocks RPG Badges
@@ -1863,6 +2259,7 @@ class LobbyDataService extends ChangeNotifier {
     required StudentLobbyProgress localProgress,
     SovereignCampaignSave? localCampaign,
     required Map<String, dynamic> cloudPayload,
+    bool cloudWinsTie = false,
   }) {
     final cloud = StudentLobbyProgress.fromJson(cloudPayload);
     final mergedBadges = <String, EarnedStudentBadge>{};
@@ -1889,6 +2286,22 @@ class LobbyDataService extends ChangeNotifier {
       fallbackSpentXp: math.max(localProgress.spentXp, cloud.spentXp),
     );
 
+    final localHasCustomDecor =
+        localProgress.tableDecor.chairStyle != 'tan_classic' ||
+            localProgress.tableDecor.deskMat != 'oak_default' ||
+            localProgress.tableDecor.miniLight != 'none' ||
+            localProgress.tableDecor.deskFrame != 'none' ||
+            localProgress.tableDecor.deskProp != 'none';
+    final resolvedDecor = cloudWinsTie
+        ? cloud.tableDecor
+        : (localHasCustomDecor ? localProgress.tableDecor : cloud.tableDecor);
+    final resolvedDeskSpot = cloudWinsTie
+        ? (cloud.assignedDeskSpotId ?? localProgress.assignedDeskSpotId)
+        : (localProgress.assignedDeskSpotId ?? cloud.assignedDeskSpotId);
+    final resolvedBadge = cloudWinsTie
+        ? (cloud.equippedBadgeId ?? localProgress.equippedBadgeId)
+        : (localProgress.equippedBadgeId ?? cloud.equippedBadgeId);
+
     final mergedProgress = localProgress.copyWith(
       xp: math.max(localProgress.xp, cloud.xp),
       spentXp: reconciledSpentXp,
@@ -1909,7 +2322,7 @@ class LobbyDataService extends ChangeNotifier {
         ...cloud.completedReviewerIds,
       },
       earnedBadges: mergedBadges.values.toList(),
-      equippedBadgeId: localProgress.equippedBadgeId ?? cloud.equippedBadgeId,
+      equippedBadgeId: resolvedBadge,
       smallChestCooldownUntilMs: mergedCooldowns,
       smallChestsSolvedCount: math.max(
         localProgress.smallChestsSolvedCount,
@@ -1917,15 +2330,15 @@ class LobbyDataService extends ChangeNotifier {
       ),
       unlockedCosmetics: unionUnlocked,
       answeredQuestionIds: mergedAnswered,
-      tableDecor: localProgress.tableDecor.chairStyle != 'tan_classic' ||
-              localProgress.tableDecor.deskMat != 'oak_default' ||
-              localProgress.tableDecor.miniLight != 'none' ||
-              localProgress.tableDecor.deskFrame != 'none' ||
-              localProgress.tableDecor.deskProp != 'none'
-          ? localProgress.tableDecor
-          : cloud.tableDecor,
-      assignedDeskSpotId:
-          localProgress.assignedDeskSpotId ?? cloud.assignedDeskSpotId,
+      tableDecor: resolvedDecor,
+      assignedDeskSpotId: resolvedDeskSpot,
+      activeTreatId: cloud.treatExpiresAtMs > localProgress.treatExpiresAtMs
+          ? cloud.activeTreatId
+          : localProgress.activeTreatId,
+      treatExpiresAtMs: math.max(
+        localProgress.treatExpiresAtMs,
+        cloud.treatExpiresAtMs,
+      ),
     );
 
     SovereignCampaignSave? mergedCampaign = localCampaign;
@@ -1956,19 +2369,25 @@ class LobbyDataService extends ChangeNotifier {
     );
   }
 
-  Future<void> _pullAndMergeCloudProgress() async {
+  Future<void> _pullAndMergeCloudProgress([UserSession? activeSession]) async {
     if (_activeUserId.isEmpty || _activeUserId == 'guest') return;
-    final session = UserSession(
-      id: _activeUserId,
-      name: _activeUserId,
-      isFaculty: _isFaculty,
-      subjects: const <SubjectItem>[],
-    );
+    final savedSession =
+        activeSession ?? await SessionService.instance.restoreSession();
+    final session = (savedSession != null &&
+            savedSession.id.trim() == _activeUserId)
+        ? savedSession
+        : UserSession(
+            id: _activeUserId,
+            name: _activeUserId,
+            isFaculty: _isFaculty,
+            subjects: const <SubjectItem>[],
+          );
     await AccountSaveSyncService.instance.hydrateFromGoogleSheets(session);
   }
 
   /// Phase 4: All Subject Chests start completely empty (`reviewers: const []`)
   /// so the Teacher has 100% control over adding Reviewer Links for each subject!
+  /// Default split: Grade 11 (`PKLP TERM 2`, `UCSP`, `PHILO`) & Grade 12 (`PPG`, `PGP`).
   static List<SubjectChest> _defaultSubjectChests() {
     return const [
       SubjectChest(
@@ -1976,6 +2395,7 @@ class LobbyDataService extends ChangeNotifier {
         subjectName: 'PGP',
         fullTitle: 'Philippine Governance and Politics',
         colorValue: 0xFF38BDF8,
+        gradeLevel: 12,
         reviewers: [],
       ),
       SubjectChest(
@@ -1983,6 +2403,7 @@ class LobbyDataService extends ChangeNotifier {
         subjectName: 'UCSP',
         fullTitle: 'Understanding Culture, Society and Politics',
         colorValue: 0xFF10B981,
+        gradeLevel: 11,
         reviewers: [],
       ),
       SubjectChest(
@@ -1990,6 +2411,7 @@ class LobbyDataService extends ChangeNotifier {
         subjectName: 'PPG',
         fullTitle: 'Philippine Politics and Governance',
         colorValue: 0xFFF59E0B,
+        gradeLevel: 12,
         reviewers: [],
       ),
       SubjectChest(
@@ -1997,6 +2419,7 @@ class LobbyDataService extends ChangeNotifier {
         subjectName: 'PKLP TERM 2',
         fullTitle: 'Pag-aaral ng Kasaysayan at Lipunang Pilipino (Term 2)',
         colorValue: 0xFFF97316,
+        gradeLevel: 11,
         reviewers: [],
       ),
       SubjectChest(
@@ -2004,6 +2427,7 @@ class LobbyDataService extends ChangeNotifier {
         subjectName: 'PHILO',
         fullTitle: 'Introduction to Philosophy of Human Person',
         colorValue: 0xFFA855F7,
+        gradeLevel: 11,
         reviewers: [],
       ),
     ];

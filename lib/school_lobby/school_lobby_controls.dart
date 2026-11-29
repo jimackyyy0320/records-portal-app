@@ -61,17 +61,32 @@ class _SchoolLobbyVirtualJoystickState
     widget.onVectorChanged(Offset.zero);
   }
 
+  int? _activePointerId;
+
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Listener(
       behavior: HitTestBehavior.opaque,
-      onPanStart: (d) {
+      onPointerDown: (e) {
+        if (_activePointerId != null) return;
+        _activePointerId = e.pointer;
         HapticFeedback.selectionClick();
-        _updateFromLocalPosition(d.localPosition);
+        _updateFromLocalPosition(e.localPosition);
       },
-      onPanUpdate: (d) => _updateFromLocalPosition(d.localPosition),
-      onPanEnd: (_) => _resetJoystick(),
-      onPanCancel: _resetJoystick,
+      onPointerMove: (e) {
+        if (_activePointerId != e.pointer) return;
+        _updateFromLocalPosition(e.localPosition);
+      },
+      onPointerUp: (e) {
+        if (_activePointerId != e.pointer) return;
+        _activePointerId = null;
+        _resetJoystick();
+      },
+      onPointerCancel: (e) {
+        if (_activePointerId != e.pointer) return;
+        _activePointerId = null;
+        _resetJoystick();
+      },
       child: SizedBox(
         width: _baseRadius * 2,
         height: _baseRadius * 2,
@@ -192,10 +207,12 @@ class SchoolLobbyInteractCluster extends StatelessWidget {
   final InteractiveZone? activeZone;
   final LobbyRestSpot? nearbyRestSpot;
   final PlayerRestState playerRestState;
+  final PlayerSportActivity playerSportActivity;
   final VoidCallback onInteract;
   final VoidCallback onWave;
   final VoidCallback? onThoughtBubble;
   final ValueChanged<PlayerRestState>? onChangeRestState;
+  final VoidCallback? onLeaveSport;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
 
@@ -204,10 +221,12 @@ class SchoolLobbyInteractCluster extends StatelessWidget {
     required this.activeZone,
     this.nearbyRestSpot,
     this.playerRestState = PlayerRestState.none,
+    this.playerSportActivity = PlayerSportActivity.none,
     required this.onInteract,
     required this.onWave,
     this.onThoughtBubble,
     this.onChangeRestState,
+    this.onLeaveSport,
     required this.onZoomIn,
     required this.onZoomOut,
   });
@@ -225,7 +244,17 @@ class SchoolLobbyInteractCluster extends StatelessWidget {
       case InteractiveZoneKind.smallMysteryChest:
         return Icons.inventory_2_rounded;
       case InteractiveZoneKind.vendingMachine:
-        return Icons.local_cafe_rounded;
+        return Icons.restaurant_rounded;
+      case InteractiveZoneKind.streetVendorHotdog:
+        return Icons.fastfood_rounded;
+      case InteractiveZoneKind.streetVendorPalamig:
+        return Icons.local_drink_rounded;
+      case InteractiveZoneKind.cafeteriaWardrobe:
+        return Icons.checkroom_rounded;
+      case InteractiveZoneKind.cafeteriaDeskUpgrades:
+        return Icons.desk_rounded;
+      case InteractiveZoneKind.sportsCourt:
+        return Icons.sports_tennis_rounded;
       case InteractiveZoneKind.classroomPodium:
         return Icons.co_present_rounded;
       case InteractiveZoneKind.campusShop:
@@ -242,21 +271,31 @@ class SchoolLobbyInteractCluster extends StatelessWidget {
   String _actionHintForZone(InteractiveZone zone) {
     switch (zone.kind) {
       case InteractiveZoneKind.doorPortal:
-        return 'ENTER DOOR 🚪';
+        return 'ENTER DOOR';
       case InteractiveZoneKind.restSpot:
         return (nearbyRestSpot?.canSleepFlat ?? true)
-            ? 'SIT / NAP / SLEEP 🪑'
-            : 'SIT / NAP AT SEAT 🪑';
+            ? 'SIT / NAP / SLEEP'
+            : 'SIT / REST';
       case InteractiveZoneKind.peerStudent:
-        return 'THOUGHT CHAT 💭';
+        return 'THOUGHT CHAT';
       case InteractiveZoneKind.vendingMachine:
-        return 'GET DRINK / SNACK 🥤';
+        return 'BUY CAFETERIA FOOD';
+      case InteractiveZoneKind.streetVendorHotdog:
+        return 'BUY HOTDOG';
+      case InteractiveZoneKind.streetVendorPalamig:
+        return 'BUY PALAMIG';
+      case InteractiveZoneKind.cafeteriaWardrobe:
+        return 'BUY WARDROBE';
+      case InteractiveZoneKind.cafeteriaDeskUpgrades:
+        return 'BUY DESK UPGRADES';
+      case InteractiveZoneKind.sportsCourt:
+        return 'PLAY COURT';
       case InteractiveZoneKind.classroomPodium:
-        return 'OPEN PODIUM 🎤';
+        return 'OPEN PODIUM';
       case InteractiveZoneKind.campusShop:
-        return 'OPEN XP SHOP 🛍️';
+        return 'OPEN SHOP';
       case InteractiveZoneKind.radioBase:
-        return 'CAMPUS RADIO 📻';
+        return 'CAMPUS RADIO';
       case InteractiveZoneKind.storyBookshelfPortal:
         return 'ENTER CHRONICLE 📖';
       default:
@@ -311,66 +350,76 @@ class SchoolLobbyInteractCluster extends StatelessWidget {
         ),
         const SizedBox(height: 6),
 
-        // Row 2: Furniture-Proximity Sit / Nap / Sleep Controls
-        // Item #2 Fix: Only appear when the player is near a valid Chair/Bench/Sofa (`nearbyRestSpot != null`)
-        // or currently resting on furniture—preventing players from sleeping on bare floor tiles!
-        if (onChangeRestState != null &&
+        if (playerSportActivity.isPlaying && onLeaveSport != null) ...[
+          _MiniActionPill(
+            icon: Icons.exit_to_app_rounded,
+            label: 'Leave ${playerSportActivity.label}',
+            accentColor: const Color(0xFFF59E0B),
+            tooltip: 'Step off the court',
+            onTap: onLeaveSport!,
+          ),
+          const SizedBox(height: 6),
+        ],
+
+        // Row 2: Furniture-Proximity Sit / Nap / Sleep Controls (Wrap prevents overlapping left joystick!)
+        if (!playerSportActivity.isPlaying &&
+            onChangeRestState != null &&
             (nearbyRestSpot != null || playerRestState.isResting)) ...[
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (playerRestState.isResting) ...[
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 224),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 5,
+              runSpacing: 5,
+              children: [
+                if (playerRestState.isResting)
+                  _MiniActionPill(
+                    icon: Icons.directions_walk_rounded,
+                    label: 'Stand',
+                    accentColor: const Color(0xFFF59E0B),
+                    tooltip: 'Stand up and step off the furniture',
+                    onTap: () => onChangeRestState!(PlayerRestState.none),
+                  ),
                 _MiniActionPill(
-                  icon: Icons.directions_walk_rounded,
-                  label: 'Stand Up',
-                  accentColor: const Color(0xFFF59E0B),
-                  tooltip: 'Stand up and step off the furniture',
-                  onTap: () => onChangeRestState!(PlayerRestState.none),
-                ),
-                const SizedBox(width: 6),
-              ],
-              _MiniActionPill(
-                icon: Icons.event_seat_rounded,
-                label: '🪑 Sit',
-                isSelected: playerRestState == PlayerRestState.sitting,
-                accentColor: const Color(0xFF10B981),
-                tooltip: 'Sit on furniture',
-                onTap: () => onChangeRestState!(
-                  playerRestState == PlayerRestState.sitting
-                      ? PlayerRestState.none
-                      : PlayerRestState.sitting,
-                ),
-              ),
-              const SizedBox(width: 5),
-              _MiniActionPill(
-                icon: Icons.bedtime_outlined,
-                label: '😪 Nap',
-                isSelected: playerRestState == PlayerRestState.napping,
-                accentColor: const Color(0xFFA855F7),
-                tooltip: 'Take a power nap on furniture',
-                onTap: () => onChangeRestState!(
-                  playerRestState == PlayerRestState.napping
-                      ? PlayerRestState.none
-                      : PlayerRestState.napping,
-                ),
-              ),
-              if ((nearbyRestSpot?.canSleepFlat ?? false) ||
-                  playerRestState == PlayerRestState.sleeping) ...[
-                const SizedBox(width: 5),
-                _MiniActionPill(
-                  icon: Icons.hotel_rounded,
-                  label: '🛌 Sleep',
-                  isSelected: playerRestState == PlayerRestState.sleeping,
-                  accentColor: const Color(0xFF6366F1),
-                  tooltip: 'Sleep across sofa or bench cushion',
+                  icon: Icons.event_seat_rounded,
+                  label: 'Sit',
+                  isSelected: playerRestState == PlayerRestState.sitting,
+                  accentColor: const Color(0xFF10B981),
+                  tooltip: 'Sit on furniture',
                   onTap: () => onChangeRestState!(
-                    playerRestState == PlayerRestState.sleeping
+                    playerRestState == PlayerRestState.sitting
                         ? PlayerRestState.none
-                        : PlayerRestState.sleeping,
+                        : PlayerRestState.sitting,
                   ),
                 ),
+                _MiniActionPill(
+                  icon: Icons.bedtime_outlined,
+                  label: 'Nap',
+                  isSelected: playerRestState == PlayerRestState.napping,
+                  accentColor: const Color(0xFFA855F7),
+                  tooltip: 'Take a power nap on furniture',
+                  onTap: () => onChangeRestState!(
+                    playerRestState == PlayerRestState.napping
+                        ? PlayerRestState.none
+                        : PlayerRestState.napping,
+                  ),
+                ),
+                if ((nearbyRestSpot?.canSleepFlat ?? false) ||
+                    playerRestState == PlayerRestState.sleeping)
+                  _MiniActionPill(
+                    icon: Icons.hotel_rounded,
+                    label: 'Sleep',
+                    isSelected: playerRestState == PlayerRestState.sleeping,
+                    accentColor: const Color(0xFF6366F1),
+                    tooltip: 'Sleep across sofa or bench cushion',
+                    onTap: () => onChangeRestState!(
+                      playerRestState == PlayerRestState.sleeping
+                          ? PlayerRestState.none
+                          : PlayerRestState.sleeping,
+                    ),
+                  ),
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 8),
         ],
