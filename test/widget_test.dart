@@ -780,6 +780,10 @@ void main() {
         shop.isCosmeticUnlocked('hat', '5-1', isFaculty: false),
         isFalse,
       );
+      // Anti-farm verification: 168 rapid teacher quiz draws in one day are strictly capped at 45 XP!
+      expect(service.progress.availableXp, LobbyDataService.kDailyQuizXpCap);
+      // Earn additional XP from Story Dungeon so the student can purchase the 90 XP hat!
+      await service.awardDungeonXp(60);
       final xpBeforeShop = service.progress.xp;
       final levelBeforeShop = service.progress.level;
       final availBeforeShop = service.progress.availableXp;
