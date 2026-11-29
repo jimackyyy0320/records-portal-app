@@ -2144,7 +2144,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       canvas.drawImageRect(
         sheet,
         feetSrc,
-        const Rect.fromCenter(center: Offset.zero, width: 16, height: 7),
+        const Rect.fromLTWH(-8.0, -3.5, 16.0, 7.0),
         pixelPaint,
       );
       canvas.restore();
