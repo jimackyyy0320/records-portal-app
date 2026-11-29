@@ -910,7 +910,13 @@ const int kSmallChestRelocationIntervalMs = 2 * 60 * 60 * 1000;
 
 Offset smallChestPositionFor2HourWindow(String smallChestId, {int? nowMs}) {
   final mentor = findAiMentorById(smallChestId);
-  return mentor?.stationPos ?? const Offset(464, 332);
+  if (mentor == null) return const Offset(464, 332);
+  if (mentor.patrolWaypoints.length >= 2) {
+    final t = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final window = t ~/ kSmallChestRelocationIntervalMs;
+    return mentor.patrolWaypoints[window % mentor.patrolWaypoints.length];
+  }
+  return mentor.stationPos;
 }
 
 /// Builds the full list of active `InteractiveZone`s in [room]:

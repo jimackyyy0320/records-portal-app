@@ -420,7 +420,7 @@ void main() {
       expect(LobbyRoomId.values.length, 9);
       expect(zones.any((z) => z.id == 'door_lobby_to_sports'), isTrue);
       expect(zones.any((z) => z.id == 'door_lobby_to_hallway'), isTrue);
-      expect(zones.any((z) => z.id == 'door_lobby_to_promenade'), isTrue);
+      expect(zones.any((z) => z.id == 'door_lobby_to_south_hall'), isTrue);
 
       for (final room in LobbyRoomId.values) {
         final roomZones =
@@ -1042,8 +1042,9 @@ void main() {
       final agency = LobbyAgencyAgentsService.instance;
       agency.resetForTesting();
 
-      // 1. Verify all 4 AI Subject Teachers strictly match PKLP, PPG, or UCSP and are well-spaced inside Faculty Office
-      expect(kAgencyTeacherPersonas.length, 4);
+      // 1. Verify all 8 AI Subject Teacher personas strictly match PKLP, PPG, or UCSP,
+      //    ZERO live in Main Lobby, and all 4 active campus mentors are spaced inside Faculty Office!
+      expect(kAgencyTeacherPersonas.length, 8);
       const allowedPortalSubjects = {'PKLP', 'PPG', 'UCSP'};
       for (final persona in kAgencyTeacherPersonas) {
         expect(
@@ -1052,7 +1053,7 @@ void main() {
           reason:
               'Agency AI Teacher ${persona.name} has subject ${persona.subjectCode} outside {PKLP, PPG, UCSP}',
         );
-        expect(persona.room, LobbyRoomId.facultyRoom);
+        expect(persona.room, isNot(equals(LobbyRoomId.mainLobby)));
         expect(persona.identity, isNotEmpty);
         expect(persona.personalityVibe, isNotEmpty);
         expect(persona.coreMission, isNotEmpty);
@@ -1155,7 +1156,7 @@ void main() {
       expect(
         mainZones.any(
           (z) =>
-              z.id == 'sovereign_story_bookshelf' &&
+              z.id == 'story_bookshelf_portal' &&
               z.kind == InteractiveZoneKind.storyBookshelfPortal,
         ),
         isTrue,
