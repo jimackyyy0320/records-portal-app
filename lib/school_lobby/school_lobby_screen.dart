@@ -4193,6 +4193,8 @@ class SportsEnemyIntroOverlay extends StatelessWidget {
                             ),
                             child: Text(
                               '⚔️ CHALLENGERS • ${match.mode.label.toUpperCase()}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.outfit(
                                 color: Colors.white,
                                 fontSize: isCompactH ? 11 : 12.5,
@@ -4218,8 +4220,8 @@ class SportsEnemyIntroOverlay extends StatelessWidget {
                               );
                               return Container(
                                 width: opponents.length >= 3
-                                    ? (isCompactH ? 104 : 108)
-                                    : (isCompactH ? 124 : 136),
+                                    ? (isCompactH ? 122 : 128)
+                                    : (isCompactH ? 132 : 142),
                                 padding: EdgeInsets.symmetric(
                                   horizontal: 8,
                                   vertical: isCompactH ? 6 : 10,
@@ -4252,26 +4254,31 @@ class SportsEnemyIntroOverlay extends StatelessWidget {
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 1.5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: enemyAccent
-                                                .withValues(alpha: 0.22),
-                                            borderRadius:
-                                                BorderRadius.circular(99),
-                                          ),
-                                          child: Text(
-                                            opp.roleLabel.toUpperCase(),
-                                            style: GoogleFonts.outfit(
-                                              color: enemyAccent,
-                                              fontSize: 8.5,
-                                              fontWeight: FontWeight.w900,
+                                        Flexible(
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: enemyAccent
+                                                  .withValues(alpha: 0.22),
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                            ),
+                                            child: Text(
+                                              opp.roleLabel.toUpperCase(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.outfit(
+                                                color: enemyAccent,
+                                                fontSize: 8.5,
+                                                fontWeight: FontWeight.w900,
+                                              ),
                                             ),
                                           ),
                                         ),
+                                        const SizedBox(width: 4),
                                         PixelFxSportsGearThumbnail(
                                           spec: gear,
                                           size: isCompactH ? 22 : 26,
