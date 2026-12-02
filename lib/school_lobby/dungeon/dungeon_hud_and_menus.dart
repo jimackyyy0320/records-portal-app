@@ -5,6 +5,34 @@ import '../spritecast_engine.dart';
 import 'dungeon_enemies.dart';
 import 'dungeon_maps.dart';
 import 'dungeon_models.dart';
+import 'dungeon_story.dart';
+
+/// Deterministic Fisher-Yates permutation of `0..count-1` keyed by [seedId].
+/// Prevents players from exploiting fixed `correctIndex == 0` answer positions
+/// in Bench Mastery Trials and Boss Counter-Breaks while staying 100% testable.
+List<int> dungeonShuffledChoiceIndices(String seedId, int count) {
+  final indices = List<int>.generate(count, (i) => i);
+  if (count <= 1) return indices;
+  var hash = 2166136261;
+  for (var i = 0; i < seedId.length; i++) {
+    hash ^= seedId.codeUnitAt(i);
+    hash = (hash * 16777619) & 0x7FFFFFFF;
+  }
+  final rng = math.Random(hash);
+  for (var i = count - 1; i > 0; i--) {
+    final j = rng.nextInt(i + 1);
+    final tmp = indices[i];
+    indices[i] = indices[j];
+    indices[j] = tmp;
+  }
+  // Guarantee slot 0 isn't always index 0 when count >= 2 for uniform feel
+  if (indices.first == 0 && (hash & 1) == 1) {
+    final swap = 1 + (hash % (count - 1));
+    indices[0] = indices[swap];
+    indices[swap] = 0;
+  }
+  return indices;
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  PURE BENCH CRAFTING, FORGE, CHARM NOTCH & MASTERY TRIAL LOGIC
@@ -266,6 +294,46 @@ class DungeonBenchLogic {
     return 65 + (progress.maxCharmNotches - 4).clamp(0, 4) * 35;
   }
 
+  /// Purchases (with Shards) or equips one of the 6 Filipino Historical Weapons!
+  static DungeonBenchResult buyOrEquipWeapon(
+    DungeonProgressSave progress,
+    String weaponId,
+  ) {
+    final spec = weaponSpecById(weaponId);
+    if (progress.unlockedWeaponIds.contains(spec.id)) {
+      if (progress.equippedWeaponId == spec.id) {
+        return DungeonBenchResult(
+          progress: progress,
+          success: true,
+          message: '${spec.name} is already equipped!',
+        );
+      }
+      return DungeonBenchResult(
+        progress: progress.copyWith(equippedWeaponId: spec.id),
+        success: true,
+        message: 'Equipped ${spec.name} (${spec.shortLabel})!',
+      );
+    }
+    if (progress.archipelagoShards < spec.shardCost) {
+      return DungeonBenchResult(
+        progress: progress,
+        success: false,
+        message: 'Need ${spec.shardCost} Shards to buy ${spec.name}.',
+      );
+    }
+    final updated = progress.copyWith(
+      archipelagoShards: progress.archipelagoShards - spec.shardCost,
+      unlockedWeaponIds: <String>{...progress.unlockedWeaponIds, spec.id},
+      equippedWeaponId: spec.id,
+    );
+    return DungeonBenchResult(
+      progress: updated,
+      success: true,
+      message: 'Purchased & Equipped ${spec.name}!',
+      xpAwarded: 35,
+    );
+  }
+
   /// Forges the next Blade Tier at a Bahay-Pulungan Bench Workbench!
   static DungeonBenchResult upgradeBladeTier(DungeonProgressSave progress) {
     final next = nextBladeTier(progress.bladeTier);
@@ -464,6 +532,8 @@ class DungeonBenchLogic {
   }
 
   /// Applies rewards for completing a *Saligang Tala* Bench Mastery Trial!
+  /// Anti-exploit: Each trial question ID grants Shards/XP/stat upgrades ONCE.
+  /// Repeat answers run in Review Mode (0 Shards, 0 XP).
   static DungeonBenchResult applyMasteryTrialAnswer({
     required DungeonProgressSave progress,
     required DungeonMasteryTrialQuestion question,
@@ -477,7 +547,16 @@ class DungeonBenchLogic {
       );
     }
 
-    // Grant Shards + XP + alternate permanent Max Resolve Mask & Max Silk Spool upgrades!
+    if (progress.completedMasteryTrialIds.contains(question.id)) {
+      return DungeonBenchResult(
+        progress: progress,
+        success: true,
+        message: 'Already Mastered (Review Mode) — ${question.explanation}',
+        xpAwarded: 0,
+      );
+    }
+
+    // Grant first-time Shards + XP + alternate permanent Max Resolve Mask & Max Silk Spool upgrades!
     var nextResolve = progress.bonusMaxResolveMasks;
     var nextSilk = progress.bonusMaxSilk;
     var upgradeNote = '';
@@ -489,11 +568,17 @@ class DungeonBenchLogic {
       upgradeNote = ' • +15 Max Civic Silk!';
     }
 
+    final nextCompleted = <String>{
+      ...progress.completedMasteryTrialIds,
+      question.id,
+    };
+
     return DungeonBenchResult(
       progress: progress.copyWith(
         archipelagoShards: progress.archipelagoShards + 35,
         bonusMaxResolveMasks: nextResolve,
         bonusMaxSilk: nextSilk,
+        completedMasteryTrialIds: nextCompleted,
       ),
       success: true,
       message: 'Mastery Verified! +35 Shards & +50 XP$upgradeNote',
@@ -515,6 +600,8 @@ class DungeonDiegeticHud extends StatelessWidget {
   final DungeonChamberSpec chamber;
   final DungeonEnemyInstance? activeBoss;
   final String? missionStatusText;
+  final double timedGateRemainingSec;
+  final String? ambushBannerText;
   final VoidCallback onOpenMap;
   final VoidCallback? onOpenSettings;
   final VoidCallback onTogglePause;
@@ -529,6 +616,8 @@ class DungeonDiegeticHud extends StatelessWidget {
     required this.onTogglePause,
     this.onOpenSettings,
     this.missionStatusText,
+    this.timedGateRemainingSec = 0.0,
+    this.ambushBannerText,
     this.activeBoss,
     this.onUseElixir,
   });
@@ -536,6 +625,8 @@ class DungeonDiegeticHud extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeSkillSpec = silkSkillSpecFor(progress.activeSkill);
+    final weaponSpec = progress.equippedWeapon;
+    final isLowHp = player.resolveHp <= 1;
 
     return SafeArea(
       bottom: false,
@@ -548,83 +639,111 @@ class DungeonDiegeticHud extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Top-Left: Smooth Sovereign Vital + Damage-Trail Bar & Civic Silk Gauge
+                // Top-Left: Sovereign 8-Ray Sun Medallion + Chamfered Obsidian-Brass Vital/Silk Crest
                 Flexible(
                   child: _HudPanelBox(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    accentColor: isLowHp
+                        ? const Color(0xFFFF4D6D)
+                        : const Color(0xFFD89C3E),
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        DungeonSmoothVitalBar(
-                          resolveHp: player.resolveHp,
-                          maxResolveHp: player.maxResolveHp,
-                          civicSilk: player.civicSilk,
-                          maxCivicSilk: player.maxCivicSilk,
+                        // Gilded 8-Ray Philippine Sun Medallion + Hero Level badge
+                        _SovereignSunCrestBadge(
+                          heroLevel: progress.heroLevel,
+                          isLowHp: isLowHp,
+                          xpProgress: progress.xpToNextHeroLevel <= 0
+                              ? 1.0
+                              : (progress.heroXp / progress.xpToNextHeroLevel)
+                                  .clamp(0.0, 1.0),
                         ),
-                        const SizedBox(height: 5),
-                        // Shards + Active Skill + Elixir Pill (Wraps cleanly on compact screens!)
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 3,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              'SHARDS ${progress.archipelagoShards}',
-                              style: const TextStyle(
-                                color: Color(0xFFFEE761),
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              DungeonSmoothVitalBar(
+                                resolveHp: player.resolveHp,
+                                maxResolveHp: player.maxResolveHp,
+                                civicSilk: player.civicSilk,
+                                maxCivicSilk: player.maxCivicSilk,
                               ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: activeSkillSpec.fxColor.withValues(alpha: 0.22),
-                                border: Border.all(
-                                  color: activeSkillSpec.fxColor,
-                                  width: 1,
-                                ),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              child: Text(
-                                activeSkillSpec.name.toUpperCase(),
-                                style: TextStyle(
-                                  color: activeSkillSpec.fxColor,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            if (progress.elixirCount > 0 && onUseElixir != null)
-                              GestureDetector(
-                                onTap: onUseElixir,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 1,
+                              const SizedBox(height: 5),
+                              // Animated Shards + Weapon Badge + Active Skill + Elixir Flask
+                              Wrap(
+                                spacing: 5,
+                                runSpacing: 3,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  DungeonAnimatedShardCounter(
+                                    shards: progress.archipelagoShards,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: SpriteCastPalette.endesga32[13]
-                                        .withValues(alpha: 0.3),
-                                    border: Border.all(
-                                      color: SpriteCastPalette.endesga32[12],
+                                  _HudMiniTag(
+                                    label: weaponSpec.shortLabel,
+                                    color: weaponSpec.accentColor,
+                                    icon: Icons.bolt_rounded,
+                                  ),
+                                  _HudMiniTag(
+                                    label: activeSkillSpec.name.toUpperCase(),
+                                    color: activeSkillSpec.fxColor,
+                                  ),
+                                  if (progress.elixirCount > 0 &&
+                                      onUseElixir != null)
+                                    GestureDetector(
+                                      onTap: onUseElixir,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            colors: <Color>[
+                                              Color(0xCC1E5934),
+                                              Color(0xCC2E8B57),
+                                            ],
+                                          ),
+                                          border: Border.all(
+                                            color: const Color(0xFF8CFF78),
+                                            width: 1.1,
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          boxShadow: const <BoxShadow>[
+                                            BoxShadow(
+                                              color: Color(0x5563C74D),
+                                              blurRadius: 6,
+                                            ),
+                                          ],
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.local_drink_rounded,
+                                              size: 10,
+                                              color: Color(0xFFB8FFB0),
+                                            ),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              'ELIXIR x${progress.elixirCount}',
+                                              style: const TextStyle(
+                                                color: Color(0xFFD8FFD2),
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.3,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
-                                    borderRadius: BorderRadius.circular(3),
-                                  ),
-                                  child: Text(
-                                    'ELIXIR x${progress.elixirCount}',
-                                    style: const TextStyle(
-                                      color: Color(0xFF63C74D),
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
+                                ],
                               ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -633,13 +752,14 @@ class DungeonDiegeticHud extends StatelessWidget {
 
                 const SizedBox(width: 8),
 
-                // Top-Right: Chamber Badge + Mission Strip + Map + Controls Studio + Pause
+                // Top-Right: Gilded Chamber Plaque + Mission Strip + Sculpted Medallion Controls
                 Flexible(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _HudPanelBox(
+                        accentColor: const Color(0xFFD89C3E),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -648,21 +768,56 @@ class DungeonDiegeticHud extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
-                                    chamber.title,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Color(0xFFEAD4AA),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0x33FEAE34),
+                                          borderRadius:
+                                              BorderRadius.circular(3),
+                                          border: Border.all(
+                                            color: const Color(0x88FEAE34),
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'ACT ${chamber.actNumber}',
+                                          style: const TextStyle(
+                                            color: Color(0xFFFEE761),
+                                            fontSize: 8,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 0.5,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          chamber.title,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Color(0xFFF7E7C6),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 0.2,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
+                                  const SizedBox(height: 1),
                                   Text(
                                     chamber.subtitle,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      color: Color(0xFF8B9BB4),
+                                      color: Color(0xFF9FB1CE),
                                       fontSize: 9,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ],
@@ -676,7 +831,7 @@ class DungeonDiegeticHud extends StatelessWidget {
                               onTap: onOpenMap,
                             ),
                             if (onOpenSettings != null) ...[
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 5),
                               _HudIconButton(
                                 icon: Icons.tune_rounded,
                                 tooltip: 'Controls & Audio Studio',
@@ -684,7 +839,7 @@ class DungeonDiegeticHud extends StatelessWidget {
                                 onTap: onOpenSettings!,
                               ),
                             ],
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 5),
                             _HudIconButton(
                               icon: Icons.pause_rounded,
                               tooltip: 'Pause',
@@ -700,28 +855,59 @@ class DungeonDiegeticHud extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
-                            vertical: 3,
+                            vertical: 3.5,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xD8111526),
-                            borderRadius: BorderRadius.circular(5),
+                            gradient: const LinearGradient(
+                              colors: <Color>[
+                                Color(0xE6101526),
+                                Color(0xD81A223A),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(6),
                             border: Border.all(
                               color: missionStatusText!.startsWith('✓')
                                   ? const Color(0xFF63C74D)
-                                  : const Color(0xFF3E4B73),
+                                  : const Color(0xAAD89C3E),
+                              width: 1.1,
                             ),
+                            boxShadow: const <BoxShadow>[
+                              BoxShadow(
+                                color: Color(0x66000000),
+                                blurRadius: 6,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
                           ),
-                          child: Text(
-                            missionStatusText!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: missionStatusText!.startsWith('✓')
-                                  ? const Color(0xFF63C74D)
-                                  : const Color(0xFFFEE761),
-                              fontSize: 9.0,
-                              fontWeight: FontWeight.w800,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 3,
+                                height: 11,
+                                margin: const EdgeInsets.only(right: 6),
+                                decoration: BoxDecoration(
+                                  color: missionStatusText!.startsWith('✓')
+                                      ? const Color(0xFF63C74D)
+                                      : const Color(0xFFFEE761),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              Flexible(
+                                child: Text(
+                                  missionStatusText!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: missionStatusText!.startsWith('✓')
+                                        ? const Color(0xFF8CFF78)
+                                        : const Color(0xFFFEE761),
+                                    fontSize: 9.2,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -731,13 +917,340 @@ class DungeonDiegeticHud extends StatelessWidget {
               ],
             ),
 
-            // Active Boss Smooth Multi-Phase HP + Damage-Trail & Posture Bar
+            // Timed Brass Bell Gate Countdown & Lock-In Ambush Wave Banner
+            if (timedGateRemainingSec > 0.0 ||
+                (ambushBannerText != null && ambushBannerText!.isNotEmpty)) ...[
+              const SizedBox(height: 5),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (timedGateRemainingSec > 0.0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: <Color>[Color(0xEE2B1B08), Color(0xEE1A1006)],
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: timedGateRemainingSec < 3.0
+                              ? const Color(0xFFE43B44)
+                              : const Color(0xFFFEE761),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Text(
+                        'TIMED GATE OPEN • ${timedGateRemainingSec.toStringAsFixed(1)}s',
+                        style: TextStyle(
+                          color: timedGateRemainingSec < 3.0
+                              ? const Color(0xFFFF6B6B)
+                              : const Color(0xFFFEE761),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ),
+                  if (ambushBannerText != null && ambushBannerText!.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: <Color>[Color(0xEE3D0B14), Color(0xEE1F070C)],
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: const Color(0xFFE43B44),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Text(
+                        ambushBannerText!,
+                        style: const TextStyle(
+                          color: Color(0xFFFFD166),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.7,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+
+            // Active Boss Smooth Winged Multi-Phase HP + Damage-Trail & Posture Bar
             if (activeBoss != null) ...[
               const SizedBox(height: 6),
               DungeonSmoothBossBar(boss: activeBoss!),
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Gilded 8-Ray Philippine Sun Medallion displaying Hero Level (`LV X`) and XP ring.
+class _SovereignSunCrestBadge extends StatelessWidget {
+  final int heroLevel;
+  final bool isLowHp;
+  final double xpProgress;
+
+  const _SovereignSunCrestBadge({
+    required this.heroLevel,
+    required this.isLowHp,
+    required this.xpProgress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 36,
+      height: 36,
+      child: CustomPaint(
+        painter: _SovereignSunCrestPainter(
+          isLowHp: isLowHp,
+          xpProgress: xpProgress,
+        ),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'LV',
+                style: TextStyle(
+                  color: Color(0xFFD89C3E),
+                  fontSize: 6.5,
+                  fontWeight: FontWeight.w900,
+                  height: 0.9,
+                ),
+              ),
+              Text(
+                '$heroLevel',
+                style: TextStyle(
+                  color: isLowHp
+                      ? const Color(0xFFFF6B81)
+                      : const Color(0xFFFEE761),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  height: 1.0,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SovereignSunCrestPainter extends CustomPainter {
+  final bool isLowHp;
+  final double xpProgress;
+
+  const _SovereignSunCrestPainter({
+    required this.isLowHp,
+    required this.xpProgress,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.5, size.height * 0.5);
+    final r = size.width * 0.44;
+    final rayColor =
+        isLowHp ? const Color(0xFFE43B44) : const Color(0xFFFEAE34);
+
+    // 8 ceremonial sun rays around the medallion
+    final rayPaint = Paint()..color = rayColor.withValues(alpha: 0.85);
+    for (var i = 0; i < 8; i++) {
+      final a = (i * math.pi) / 4.0;
+      final tip = Offset(
+        center.dx + math.cos(a) * (r + 3.2),
+        center.dy + math.sin(a) * (r + 3.2),
+      );
+      final left = Offset(
+        center.dx + math.cos(a - 0.18) * (r - 1.0),
+        center.dy + math.sin(a - 0.18) * (r - 1.0),
+      );
+      final right = Offset(
+        center.dx + math.cos(a + 0.18) * (r - 1.0),
+        center.dy + math.sin(a + 0.18) * (r - 1.0),
+      );
+      final ray = Path()
+        ..moveTo(tip.dx, tip.dy)
+        ..lineTo(left.dx, left.dy)
+        ..lineTo(right.dx, right.dy)
+        ..close();
+      canvas.drawPath(ray, rayPaint);
+    }
+
+    // Obsidian inner disc
+    canvas.drawCircle(center, r - 1.0, Paint()..color = const Color(0xFF101324));
+    canvas.drawCircle(
+      center,
+      r - 1.0,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = rayColor,
+    );
+
+    // Cyan-gold Hero XP arc wrapping the medallion perimeter!
+    if (xpProgress > 0.01) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: r - 3.0),
+        -math.pi * 0.5,
+        math.pi * 2.0 * xpProgress.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFF2CE8F5),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SovereignSunCrestPainter oldDelegate) =>
+      oldDelegate.isLowHp != isLowHp || oldDelegate.xpProgress != xpProgress;
+}
+
+/// Smooth `OutCubic` animated Archipelago Shard counter (`craft-game-floors` UI Floor).
+class DungeonAnimatedShardCounter extends StatefulWidget {
+  final int shards;
+
+  const DungeonAnimatedShardCounter({super.key, required this.shards});
+
+  @override
+  State<DungeonAnimatedShardCounter> createState() =>
+      _DungeonAnimatedShardCounterState();
+}
+
+class _DungeonAnimatedShardCounterState
+    extends State<DungeonAnimatedShardCounter>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  int _from = 0;
+  int _to = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _from = widget.shards;
+    _to = widget.shards;
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    )..value = 1.0;
+  }
+
+  @override
+  void didUpdateWidget(covariant DungeonAnimatedShardCounter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.shards != _to) {
+      final t = Curves.easeOutCubic.transform(_ctrl.value);
+      _from = (_from + (_to - _from) * t).round();
+      _to = widget.shards;
+      _ctrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final t = Curves.easeOutCubic.transform(_ctrl.value);
+        final val = (_from + (_to - _from) * t).round();
+        final pop = _ctrl.isAnimating ? (1.0 + math.sin(t * math.pi) * 0.10) : 1.0;
+        return Transform.scale(
+          scale: pop,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: const Color(0x33FEAE34),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: const Color(0xAAFEAE34), width: 1.0),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.diamond_rounded,
+                  size: 10,
+                  color: Color(0xFFFEE761),
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  'SHARDS $val',
+                  style: const TextStyle(
+                    color: Color(0xFFFEE761),
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HudMiniTag extends StatelessWidget {
+  final String label;
+  final Color color;
+  final IconData? icon;
+
+  const _HudMiniTag({
+    required this.label,
+    required this.color,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.18),
+        border: Border.all(color: color.withValues(alpha: 0.85), width: 1.0),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 9.5, color: color),
+            const SizedBox(width: 2.5),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 8.8,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1229,49 +1742,93 @@ class _DungeonSmoothBossBarState extends State<DungeonSmoothBossBar>
             : boss.hpRatio;
         final posture = boss.isStaggered ? 1.0 : boss.staggerRatio.clamp(0.0, 1.0);
 
+        final totalPhases = boss.archetype.hasThreePhases ? 3 : 2;
         return Container(
-          constraints: const BoxConstraints(maxWidth: 380),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          constraints: const BoxConstraints(maxWidth: 400),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
-            color: SpriteCastPalette.ink.withValues(alpha: 0.90),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[Color(0xF01C1224), Color(0xF20D0A14)],
+            ),
             border: Border.all(
               color: boss.isStaggered
-                  ? SpriteCastPalette.endesga32[11]
-                  : SpriteCastPalette.endesga32[8],
-              width: 1.6,
+                  ? const Color(0xFFFEE761)
+                  : const Color(0xFFD89C3E),
+              width: boss.isStaggered ? 2.0 : 1.6,
             ),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: (boss.isStaggered
+                        ? const Color(0xFFFEE761)
+                        : const Color(0xFFE43B44))
+                    .withValues(alpha: 0.32),
+                blurRadius: 12,
+                spreadRadius: 0.5,
+              ),
+            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
                 children: [
+                  const Icon(
+                    Icons.shield_rounded,
+                    size: 13,
+                    color: Color(0xFFFEAE34),
+                  ),
+                  const SizedBox(width: 5),
                   Expanded(
                     child: Text(
                       '${boss.archetype.displayName.toUpperCase()} — PHASE ${boss.phase}',
                       style: const TextStyle(
                         color: Color(0xFFFEE761),
-                        fontSize: 10,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 0.6,
+                        letterSpacing: 0.7,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  // Phase diamond pips (`◆ ◆ ◆`)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: List<Widget>.generate(totalPhases, (i) {
+                      final active = (i + 1) <= boss.phase;
+                      return Container(
+                        width: 6,
+                        height: 6,
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        transform: Matrix4.rotationZ(math.pi * 0.25),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? const Color(0xFFE43B44)
+                              : const Color(0xFF2B2438),
+                          border: Border.all(
+                            color: const Color(0xFFFEE761),
+                            width: 0.9,
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(width: 8),
                   Text(
                     '${boss.hp}/${boss.maxHp}',
                     style: const TextStyle(
                       color: Color(0xFFEAD4AA),
                       fontSize: 10,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               CustomPaint(
-                size: const Size(double.infinity, 9),
+                size: const Size(double.infinity, 10),
                 painter: _SmoothBossGaugePainter(
                   hpRatio: dispHp,
                   ghostTrailRatio: dispTrail,
@@ -1464,39 +2021,46 @@ class DungeonCounterBreakOverlay extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Row(
-            children: List<Widget>.generate(prompt.options.length, (i) {
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SpriteCastPalette.endesga32[16],
-                      foregroundColor: SpriteCastPalette.endesga32[19],
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 10,
+            children: () {
+              final order = dungeonShuffledChoiceIndices(
+                prompt.bossId,
+                prompt.options.length,
+              );
+              return List<Widget>.generate(order.length, (displayIdx) {
+                final origIdx = order[displayIdx];
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(left: displayIdx == 0 ? 0 : 6),
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: SpriteCastPalette.endesga32[16],
+                        foregroundColor: SpriteCastPalette.endesga32[19],
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                          side: const BorderSide(
+                            color: Color(0xFF2CE8F5),
+                            width: 1.4,
+                          ),
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                        side: const BorderSide(
-                          color: Color(0xFF2CE8F5),
-                          width: 1.4,
+                      onPressed: () => onChooseOption(origIdx),
+                      child: Text(
+                        prompt.options[origIdx],
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
-                    onPressed: () => onChooseOption(i),
-                    child: Text(
-                      prompt.options[i],
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
                   ),
-                ),
-              );
-            }),
+                );
+              });
+            }(),
           ),
         ],
       ),
@@ -1546,7 +2110,7 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
   void initState() {
     super.initState();
     _progress = widget.initialProgress;
-    _tabIndex = widget.initialTabIndex.clamp(0, 3);
+    _tabIndex = widget.initialTabIndex.clamp(0, 4);
     // Start trials on the current Act's first question
     final matchIdx = kDungeonMasteryTrials.indexWhere(
       (q) => q.actNumber == widget.currentActNumber,
@@ -1669,6 +2233,12 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
                       selected: _tabIndex == 3,
                       onTap: () => setState(() => _tabIndex = 3),
                     ),
+                    _BenchTabButton(
+                      label: 'STORY',
+                      icon: Icons.auto_stories_rounded,
+                      selected: _tabIndex == 4,
+                      onTap: () => setState(() => _tabIndex = 4),
+                    ),
                   ],
                 ),
 
@@ -1700,6 +2270,10 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
                         currentChamberId: widget.currentChamberId,
                         onFastTravelToBench: widget.onFastTravelToBench,
                       ),
+                      DungeonStoryJournalView(
+                        progress: _progress,
+                        currentActNumber: widget.currentActNumber,
+                      ),
                     ],
                   ),
                 ),
@@ -1712,9 +2286,70 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
   }
 
   Widget _buildCharmsAndSkillsTab() {
+    final xpTarget = _progress.xpToNextHeroLevel;
+    final xpRatio =
+        xpTarget <= 0 ? 1.0 : (_progress.heroXp / xpTarget).clamp(0.0, 1.0);
+
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        // Compact Hero Level & XP Header Bar (keeps Charms immediately visible at top!)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: <Color>[Color(0xFF14192E), Color(0xFF1E2642)],
+            ),
+            border: Border.all(color: const Color(0xFF2CE8F5), width: 1.2),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.workspace_premium_rounded,
+                    color: Color(0xFFFEE761),
+                    size: 14,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'HERO LEVEL ${_progress.heroLevel}',
+                    style: const TextStyle(
+                      color: Color(0xFFFEE761),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    'XP ${_progress.heroXp}/$xpTarget',
+                    style: const TextStyle(
+                      color: Color(0xFF2CE8F5),
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: xpRatio,
+                  minHeight: 4,
+                  backgroundColor: const Color(0xFF0C1020),
+                  valueColor:
+                      const AlwaysStoppedAnimation<Color>(Color(0xFF2CE8F5)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
         // Charm Notch Meter
         Row(
           children: [
@@ -1869,6 +2504,102 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
 
         const SizedBox(height: 14),
         const Text(
+          'PROGRESSIVE CHARACTER SKILLS (UNLOCKED BY HERO LEVEL)',
+          style: TextStyle(
+            color: Color(0xFFFEE761),
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: kDungeonCharacterSkills.map((sk) {
+            final unlocked = _progress.hasCharacterSkill(sk.id);
+            return SizedBox(
+              width: 162,
+              child: Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: unlocked
+                      ? sk.badgeColor.withValues(alpha: 0.16)
+                      : const Color(0xFF0E1220),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: unlocked ? sk.badgeColor : const Color(0xFF3A4466),
+                    width: unlocked ? 1.4 : 1.0,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: unlocked
+                                ? sk.badgeColor
+                                : const Color(0xFF262B44),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Text(
+                            unlocked ? 'UNLOCKED' : 'LV ${sk.unlockLevel}',
+                            style: TextStyle(
+                              color: unlocked
+                                  ? const Color(0xFF101322)
+                                  : const Color(0xFF8B9BB4),
+                              fontSize: 8,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            sk.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: unlocked
+                                  ? Colors.white
+                                  : const Color(0xFF8B9BB4),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      sk.description,
+                      style: const TextStyle(
+                        color: Color(0xFFC0CBDC),
+                        fontSize: 9,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      sk.controlsHint,
+                      style: TextStyle(
+                        color: sk.badgeColor,
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+
+        const SizedBox(height: 14),
+        const Text(
           'ACTIVE CONSTITUTIONAL SILK SKILL',
           style: TextStyle(
             color: Color(0xFFEAD4AA),
@@ -1921,7 +2652,7 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        // 1. Blade Tier Forge Card
+        // 1. Blade Tier Forge Card (immediately visible at top of Forge tab!)
         _ForgeCard(
           title: 'TERRARIA BLADE FORGE',
           subtitle:
@@ -1935,9 +2666,147 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
           onPressed: () =>
               _applyResult(DungeonBenchLogic.upgradeBladeTier(_progress)),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
 
-        // 2. Charm Notch Expansion Card
+        // 2. Filipino Historical Weapon Armory (Buy with Shards & Swap Anytime!)
+        const Text(
+          'FILIPINO HISTORICAL WEAPON ARMORY',
+          style: TextStyle(
+            color: Color(0xFFFEE761),
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.7,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: kDungeonWeaponCatalog.map((w) {
+            final unlocked = _progress.unlockedWeaponIds.contains(w.id);
+            final equipped = _progress.equippedWeaponId == w.id;
+            final canBuy = !unlocked && _progress.archipelagoShards >= w.shardCost;
+            return SizedBox(
+              width: 210,
+              child: Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: equipped
+                      ? w.accentColor.withValues(alpha: 0.18)
+                      : SpriteCastPalette.ink.withValues(alpha: 0.85),
+                  border: Border.all(
+                    color: equipped
+                        ? w.accentColor
+                        : (unlocked
+                            ? const Color(0xFF5A6988)
+                            : const Color(0xFF333C57)),
+                    width: equipped ? 1.8 : 1.1,
+                  ),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: w.accentColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            w.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      w.shortLabel,
+                      style: TextStyle(
+                        color: w.accentColor,
+                        fontSize: 9.2,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      w.description,
+                      style: const TextStyle(
+                        color: Color(0xFFC0CBDC),
+                        fontSize: 9.5,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'DMG ${(w.damageMultiplier * 100).round()}% • RCH ${(w.reachMultiplier * 100).round()}% • SILK ${(w.silkGainMultiplier * 100).round()}%',
+                      style: const TextStyle(
+                        color: Color(0xFFFEE761),
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: equipped
+                              ? const Color(0xFF2E3B55)
+                              : (unlocked
+                                  ? w.accentColor
+                                  : (canBuy
+                                      ? const Color(0xFFFEAE34)
+                                      : const Color(0xFF262B44))),
+                          foregroundColor: equipped
+                              ? const Color(0xFFFEE761)
+                              : ((unlocked || canBuy)
+                                  ? SpriteCastPalette.ink
+                                  : const Color(0xFF8B9BB4)),
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          minimumSize: const Size(0, 28),
+                        ),
+                        onPressed: equipped || (!unlocked && !canBuy)
+                            ? null
+                            : () => _applyResult(
+                                  DungeonBenchLogic.buyOrEquipWeapon(
+                                    _progress,
+                                    w.id,
+                                  ),
+                                ),
+                        child: Text(
+                          equipped
+                              ? 'EQUIPPED'
+                              : (unlocked
+                                  ? 'EQUIP WEAPON'
+                                  : 'BUY (${w.shardCost} SHARDS)'),
+                          style: const TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 12),
+
+        // 3. Charm Notch Expansion Card
         _ForgeCard(
           title: 'FORGE CHARM NOTCH SLOT',
           subtitle:
@@ -1974,6 +2843,8 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
 
   Widget _buildMasteryTrialsTab() {
     final q = kDungeonMasteryTrials[_trialIndex % kDungeonMasteryTrials.length];
+    final alreadyMastered = _progress.completedMasteryTrialIds.contains(q.id);
+    final shuffledOrder = dungeonShuffledChoiceIndices(q.id, q.choices.length);
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -1982,7 +2853,11 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: SpriteCastPalette.ink,
-            border: Border.all(color: SpriteCastPalette.endesga32[18]),
+            border: Border.all(
+              color: alreadyMastered
+                  ? const Color(0xFF63C74D)
+                  : SpriteCastPalette.endesga32[18],
+            ),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Column(
@@ -2004,6 +2879,31 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
                       style: const TextStyle(
                         color: Color(0xFF2CE8F5),
                         fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: alreadyMastered
+                          ? const Color(0xFF1F4E2E)
+                          : const Color(0xFF3E2731),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      alreadyMastered
+                          ? '✓ MASTERED (REVIEW ONLY)'
+                          : 'MASTERED ${_progress.completedMasteryTrialIds.length}/${kDungeonMasteryTrials.length}',
+                      style: TextStyle(
+                        color: alreadyMastered
+                            ? const Color(0xFF63C74D)
+                            : const Color(0xFFFEE761),
+                        fontSize: 9,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -2035,7 +2935,8 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
                 ),
               ),
               const SizedBox(height: 10),
-              ...List<Widget>.generate(q.choices.length, (idx) {
+              ...List<Widget>.generate(shuffledOrder.length, (displayIdx) {
+                final origIdx = shuffledOrder[displayIdx];
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: SizedBox(
@@ -2054,7 +2955,7 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
                         final res = DungeonBenchLogic.applyMasteryTrialAnswer(
                           progress: _progress,
                           question: q,
-                          selectedIndex: idx,
+                          selectedIndex: origIdx,
                         );
                         _applyResult(res);
                         if (res.success) {
@@ -2065,7 +2966,7 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
                         }
                       },
                       child: Text(
-                        '${String.fromCharCode(65 + idx)}. ${q.choices[idx]}',
+                        '${String.fromCharCode(65 + displayIdx)}. ${q.choices[origIdx]}',
                         style: const TextStyle(fontSize: 11),
                       ),
                     ),
@@ -2076,9 +2977,9 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'SALIGANG TALA ARCHIVE (DISCOVERED LORE TABLETS)',
-          style: TextStyle(
+        Text(
+          'SALIGANG TALA ARCHIVE (${_progress.discoveredLoreIds.length}/${kDungeonLoreTablets.length} TABLETS FOUND)',
+          style: const TextStyle(
             color: Color(0xFFEAD4AA),
             fontSize: 11,
             fontWeight: FontWeight.w900,
@@ -2086,16 +2987,14 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
         ),
         const SizedBox(height: 6),
         ...kDungeonLoreTablets.values.map((lore) {
-          final actUnlocked = _progress.discoveredChamberIds.any(
-            (cid) => lookupDungeonChamber(cid).actNumber == lore.actNumber,
-          );
+          final tabletDiscovered = _progress.discoveredLoreIds.contains(lore.id);
           return Container(
             margin: const EdgeInsets.only(bottom: 6),
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: SpriteCastPalette.ink.withValues(alpha: 0.72),
               border: Border.all(
-                color: actUnlocked
+                color: tabletDiscovered
                     ? SpriteCastPalette.endesga32[10]
                     : SpriteCastPalette.endesga32[23],
               ),
@@ -2105,18 +3004,18 @@ class _DungeonBenchSanctuaryModalState extends State<DungeonBenchSanctuaryModal>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  actUnlocked
+                  tabletDiscovered
                       ? '${lore.title} (${lore.eraTag})'
-                      : '??? • Explore Act ${lore.actNumber} to Discover',
+                      : '??? • Inspect Tablet in Act ${lore.actNumber} to Unlock',
                   style: TextStyle(
-                    color: actUnlocked
+                    color: tabletDiscovered
                         ? const Color(0xFFFEE761)
                         : const Color(0xFF5A6988),
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                if (actUnlocked) ...[
+                if (tabletDiscovered) ...[
                   const SizedBox(height: 3),
                   Text(
                     lore.body,
@@ -2375,25 +3274,259 @@ class DungeonCartographerMapPainter extends CustomPainter {
   }
 }
 
+/// Unscaled-time Milestone Celebration Overlay (`craft-game-floors` Celebration Floor).
+/// Fires on Hero Level-Ups, Character Skill Unlocks, Charter Seals & Mission Clears
+/// with a 120ms accent flash, `OutBack` pop-in gilded banner, and 32 palette confetti sparks
+/// — strictly `IgnorePointer` so player combat controls stay 100% live!
+class DungeonMilestoneBannerOverlay extends StatefulWidget {
+  final String title;
+  final String subtitle;
+  final Color accentColor;
+  final IconData icon;
+  final VoidCallback? onFinished;
+
+  const DungeonMilestoneBannerOverlay({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.accentColor = const Color(0xFFFEE761),
+    this.icon = Icons.auto_awesome_rounded,
+    this.onFinished,
+  });
+
+  @override
+  State<DungeonMilestoneBannerOverlay> createState() =>
+      _DungeonMilestoneBannerOverlayState();
+}
+
+class _DungeonMilestoneBannerOverlayState
+    extends State<DungeonMilestoneBannerOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) {
+          widget.onFinished?.call();
+        }
+      })
+      ..forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, _) {
+          final v = _ctrl.value;
+          // 120ms subtle tinted edge flash (v: 0.0 -> 0.055)
+          final flashAlpha = v < 0.08 ? (1.0 - v / 0.08) * 0.22 : 0.0;
+          // OutBack pop-in (0.0 -> 0.16), hold (0.16 -> 0.80), smooth fade-out (0.80 -> 1.0)
+          final popScale = v < 0.16
+              ? Curves.easeOutBack.transform((v / 0.16).clamp(0.0, 1.0))
+              : 1.0;
+          final fadeOut = v > 0.80
+              ? (1.0 - (v - 0.80) / 0.20).clamp(0.0, 1.0)
+              : 1.0;
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              if (flashAlpha > 0.005)
+                ColoredBox(
+                  color: widget.accentColor.withValues(alpha: flashAlpha),
+                ),
+              CustomPaint(
+                painter: _MilestoneConfettiPainter(
+                  progress: v,
+                  accentColor: widget.accentColor,
+                ),
+              ),
+              Align(
+                alignment: const Alignment(0.0, -0.58),
+                child: Opacity(
+                  opacity: fadeOut,
+                  child: Transform.scale(
+                    scale: popScale.clamp(0.01, 1.25),
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 390),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: <Color>[
+                            Color(0xF51D223B),
+                            Color(0xF5101324),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: widget.accentColor,
+                          width: 2.0,
+                        ),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: widget.accentColor.withValues(alpha: 0.42),
+                            blurRadius: 18,
+                            spreadRadius: 1.0,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: widget.accentColor.withValues(alpha: 0.22),
+                              border: Border.all(color: widget.accentColor),
+                            ),
+                            child: Icon(
+                              widget.icon,
+                              color: widget.accentColor,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 11),
+                          Flexible(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.title.toUpperCase(),
+                                  style: TextStyle(
+                                    color: widget.accentColor,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 1.0,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  widget.subtitle,
+                                  style: const TextStyle(
+                                    color: Color(0xFFEAD4AA),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _MilestoneConfettiPainter extends CustomPainter {
+  final double progress;
+  final Color accentColor;
+
+  const _MilestoneConfettiPainter({
+    required this.progress,
+    required this.accentColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0.0 || progress >= 0.85) return;
+    final t = (progress / 0.85).clamp(0.0, 1.0);
+    final alpha = (1.0 - t).clamp(0.0, 1.0);
+    final origin = Offset(size.width * 0.5, size.height * 0.22);
+    final palette = <Color>[
+      accentColor,
+      const Color(0xFFFEE761),
+      const Color(0xFF2CE8F5),
+      const Color(0xFFFF7A59),
+      const Color(0xFFFFFFFF),
+    ];
+    final paint = Paint()..style = PaintingStyle.fill;
+
+    for (var i = 0; i < 32; i++) {
+      final angle = -math.pi + (i / 31.0) * math.pi * 2.0;
+      final speed = 55.0 + (i % 5) * 26.0;
+      final dx = math.cos(angle) * speed * t;
+      final dy = math.sin(angle) * speed * 0.65 * t + 75.0 * t * t;
+      paint.color = palette[i % palette.length].withValues(alpha: alpha);
+      canvas.save();
+      canvas.translate(origin.dx + dx, origin.dy + dy);
+      canvas.rotate(t * 6.0 + i);
+      canvas.drawRect(const Rect.fromLTWH(-3, -1.8, 6, 3.6), paint);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MilestoneConfettiPainter oldDelegate) =>
+      oldDelegate.progress != progress;
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
-//  PRIVATE STYLED WIDGET PRIMITIVES
+//  PRIVATE STYLED WIDGET PRIMITIVES (SOVEREIGN OBSIDIAN-AND-BRASS HUD!)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _HudPanelBox extends StatelessWidget {
   final Widget child;
-  const _HudPanelBox({required this.child});
+  final Color accentColor;
+  const _HudPanelBox({
+    required this.child,
+    this.accentColor = const Color(0xFFD89C3E),
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6.5),
       decoration: BoxDecoration(
-        color: SpriteCastPalette.ink.withValues(alpha: 0.84),
-        border: Border.all(
-          color: SpriteCastPalette.endesga32[22],
-          width: 1.3,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xE8161B30), Color(0xEE0C0F1E)],
         ),
-        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: accentColor.withValues(alpha: 0.78),
+          width: 1.35,
+        ),
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: <BoxShadow>[
+          const BoxShadow(
+            color: Color(0x88000000),
+            blurRadius: 8,
+            offset: Offset(0, 3),
+          ),
+          BoxShadow(
+            color: accentColor.withValues(alpha: 0.14),
+            blurRadius: 10,
+          ),
+        ],
       ),
       child: child,
     );
@@ -2419,13 +3552,27 @@ class _HudIconButton extends StatelessWidget {
       message: tooltip,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(18),
         child: Container(
-          padding: const EdgeInsets.all(5),
+          width: 28,
+          height: 28,
           decoration: BoxDecoration(
-            color: const Color(0xFF262B44),
-            border: Border.all(color: color.withValues(alpha: 0.7)),
-            borderRadius: BorderRadius.circular(4),
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[Color(0xFF272E4A), Color(0xFF131729)],
+            ),
+            border: Border.all(
+              color: color.withValues(alpha: 0.85),
+              width: 1.3,
+            ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: color.withValues(alpha: 0.25),
+                blurRadius: 6,
+              ),
+            ],
           ),
           child: Icon(icon, size: 15, color: color),
         ),

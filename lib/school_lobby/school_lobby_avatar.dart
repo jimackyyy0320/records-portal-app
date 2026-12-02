@@ -424,6 +424,7 @@ class AvatarSpriteCache {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('$_kPrefOnboardedPrefix$clean', true);
     if (clean != 'guest') {
+      await AccountSaveSyncService.instance.markLocalDirty(clean);
       unawaited(AccountSaveSyncService.instance.pushUnifiedAccountSave(userId: clean));
     }
   }
@@ -451,6 +452,7 @@ class AvatarSpriteCache {
     if (trimmed.isNotEmpty) {
       await prefs.setString('$_kPrefNicknamePrefix$clean', trimmed);
       if (clean != 'guest') {
+        await AccountSaveSyncService.instance.markLocalDirty(clean);
         unawaited(AccountSaveSyncService.instance.pushUnifiedAccountSave(userId: clean));
       }
     }
@@ -476,6 +478,7 @@ class AvatarSpriteCache {
     final key = '$_kPrefLookPrefix$clean';
     await prefs.setString(key, look.toLookString());
     if (clean != 'guest') {
+      await AccountSaveSyncService.instance.markLocalDirty(clean);
       unawaited(AccountSaveSyncService.instance.pushUnifiedAccountSave(userId: clean));
     }
   }
@@ -879,8 +882,8 @@ class _LobbyAvatarCustomizerSheetState
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             border: Border.all(
               color: widget.isFirstTimeOnboarding
-                  ? const Color(0xFFFACC15).withOpacity(0.6)
-                  : Colors.white.withOpacity(0.16),
+                  ? const Color(0xFFFACC15).withValues(alpha: 0.6)
+                  : Colors.white.withValues(alpha: 0.16),
               width: 1.6,
             ),
           ),
@@ -994,7 +997,7 @@ class _LobbyAvatarCustomizerSheetState
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF38BDF8).withOpacity(0.32)),
+        border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.32)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1010,7 +1013,7 @@ class _LobbyAvatarCustomizerSheetState
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.78),
+                        color: Colors.black.withValues(alpha: 0.78),
                         borderRadius: BorderRadius.circular(99),
                         border: Border.all(
                           color: widget.isFaculty
@@ -1266,8 +1269,8 @@ class _LobbyAvatarCustomizerSheetState
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected
-              ? const Color(0xFF38BDF8).withOpacity(0.2)
-              : Colors.white.withOpacity(0.04),
+              ? const Color(0xFF38BDF8).withValues(alpha: 0.2)
+              : Colors.white.withValues(alpha: 0.04),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: selected ? const Color(0xFF38BDF8) : Colors.white12,

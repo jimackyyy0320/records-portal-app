@@ -2,6 +2,7 @@ package com.recordsportal.student_portal_app
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
@@ -9,6 +10,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.nfc.NdefMessage
 import android.nfc.NdefRecord
 import android.nfc.NfcAdapter
@@ -25,6 +27,8 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.nio.charset.Charset
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : FlutterActivity() {
 
@@ -76,12 +80,17 @@ class MainActivity : FlutterActivity() {
     private var pendingCameraResult: MethodChannel.Result? = null
     private var nfcReaderWanted: Boolean = false
     private var nfcReaderAttached: Boolean = false
-    private val sfxExecutor = Executors.newCachedThreadPool()
-    private var radioMediaPlayer: MediaPlayer? = null
-    private var radioStreamToken: Int = 0
+    private val sfxExecutor = Executors.newFixedThreadPool(8)
+    private val bgmRadioExecutor = Executors.newSingleThreadExecutor()
+    private val sfxLastPlayedAtMs = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private val activeSfxTracks = AtomicInteger(0)
+    @Volatile private var radioMediaPlayer: MediaPlayer? = null
+    private val radioStreamToken = AtomicInteger(0)
     @Volatile private var bgmAudioTrack: AudioTrack? = null
+    private val bgmSessionToken = AtomicLong(0L)
     @Volatile private var bgmWantedPlaying: Boolean = false
     @Volatile private var bgmVolume: Float = 0.72f
+    @Volatile private var wifiMulticastLock: WifiManager.MulticastLock? = null
 
     private val nfcReaderCallback = NfcAdapter.ReaderCallback { tag ->
         if (tag != null && nfcReaderWanted) {
@@ -193,6 +202,10 @@ class MainActivity : FlutterActivity() {
                     stopNativeRadioStream()
                     result.success(true)
                 }
+                "setWifiMulticastLock" -> {
+                    val acquire = call.argument<Boolean>("acquire") ?: false
+                    result.success(setNativeWifiMulticastLock(acquire))
+                }
                 else -> result.notImplemented()
             }
         }
@@ -201,7 +214,43 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         stopNativeLoopingBgm()
         stopNativeRadioStream()
+        setNativeWifiMulticastLock(false)
+        try {
+            sfxExecutor.shutdownNow()
+        } catch (_: Throwable) {
+        }
+        try {
+            bgmRadioExecutor.shutdownNow()
+        } catch (_: Throwable) {
+        }
         super.onDestroy()
+    }
+
+    @Synchronized
+    private fun setNativeWifiMulticastLock(acquire: Boolean): Boolean {
+        return try {
+            if (acquire) {
+                val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    ?: return false
+                val lock = wifiMulticastLock ?: wifiManager
+                    .createMulticastLock("mis_shs_lobby_lan_multicast")
+                    .apply { setReferenceCounted(false) }
+                    .also { wifiMulticastLock = it }
+                if (!lock.isHeld) {
+                    lock.acquire()
+                }
+                lock.isHeld
+            } else {
+                val existing = wifiMulticastLock
+                wifiMulticastLock = null
+                if (existing != null && existing.isHeld) {
+                    existing.release()
+                }
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun readWavSampleRate(wavBytes: ByteArray): Int {
@@ -216,75 +265,98 @@ class MainActivity : FlutterActivity() {
 
     private fun playNativePcmWav(wavBytes: ByteArray, volume: Float = 0.85f) {
         if (volume <= 0.005f) return
-        sfxExecutor.execute {
-            var track: AudioTrack? = null
-            try {
-                val pcmOffset = 44
-                val pcmLen = wavBytes.size - pcmOffset
-                if (pcmLen <= 0) return@execute
+        // Prevent hitting Android's hardware AudioTrack ceiling during multi-hit bursts
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val cueSig = wavBytes.size xor ((if (wavBytes.size > 60) wavBytes[52].toInt() else 0) shl 16)
+        val prevMs = sfxLastPlayedAtMs[cueSig] ?: 0L
+        if (nowMs - prevMs < 35L) return
+        if (activeSfxTracks.incrementAndGet() > 8) {
+            activeSfxTracks.decrementAndGet()
+            return
+        }
+        sfxLastPlayedAtMs[cueSig] = nowMs
+        try {
+            sfxExecutor.execute {
+                var track: AudioTrack? = null
+                try {
+                    val pcmOffset = 44
+                    val pcmLen = wavBytes.size - pcmOffset
+                    if (pcmLen <= 0) return@execute
 
-                val sampleRate = readWavSampleRate(wavBytes)
-                val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
-                val bufSize = maxOf(pcmLen, minBuf.coerceAtLeast(1024))
+                    val sampleRate = readWavSampleRate(wavBytes)
+                    val minBuf = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    val bufSize = maxOf(pcmLen, minBuf.coerceAtLeast(1024))
 
-                val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
+                    val attrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
 
-                val format = AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
+                    val format = AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
 
-                track = AudioTrack(
-                    attrs,
-                    format,
-                    bufSize,
-                    AudioTrack.MODE_STATIC,
-                    android.media.AudioManager.AUDIO_SESSION_ID_GENERATE
-                )
-                val written = track.write(wavBytes, pcmOffset, pcmLen)
-                if (written > 0 && track.state == AudioTrack.STATE_INITIALIZED) {
-                    track.setVolume(volume.coerceIn(0f, 1f))
-                    track.play()
-                    val durationMs = ((pcmLen / 2L) * 1000L / sampleRate) + 75L
-                    Thread.sleep(durationMs.coerceIn(45L, 2200L))
+                    track = AudioTrack(
+                        attrs,
+                        format,
+                        bufSize,
+                        AudioTrack.MODE_STATIC,
+                        android.media.AudioManager.AUDIO_SESSION_ID_GENERATE
+                    )
+                    val written = track.write(wavBytes, pcmOffset, pcmLen)
+                    if (written > 0 && track.state == AudioTrack.STATE_INITIALIZED) {
+                        track.setVolume(volume.coerceIn(0f, 1f))
+                        track.play()
+                        val durationMs = ((pcmLen / 2L) * 1000L / sampleRate) + 75L
+                        Thread.sleep(durationMs.coerceIn(45L, 2200L))
+                        try {
+                            track.stop()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                } catch (_: Throwable) {
+                } finally {
                     try {
-                        track.stop()
+                        track?.release()
                     } catch (_: Throwable) {
                     }
-                }
-            } catch (_: Throwable) {
-            } finally {
-                try {
-                    track?.release()
-                } catch (_: Throwable) {
+                    activeSfxTracks.decrementAndGet()
                 }
             }
+        } catch (_: Throwable) {
+            activeSfxTracks.decrementAndGet()
         }
     }
 
     @Synchronized
     private fun stopNativeLoopingBgm() {
+        bgmSessionToken.incrementAndGet()
         bgmWantedPlaying = false
         val old = bgmAudioTrack
         bgmAudioTrack = null
         if (old != null) {
-            sfxExecutor.execute {
-                try {
-                    old.stop()
-                } catch (_: Throwable) {
-                } finally {
+            try {
+                bgmRadioExecutor.execute {
                     try {
-                        old.release()
+                        old.stop()
                     } catch (_: Throwable) {
+                    } finally {
+                        try {
+                            old.release()
+                        } catch (_: Throwable) {
+                        }
                     }
+                }
+            } catch (_: Throwable) {
+                try {
+                    old.release()
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -302,71 +374,101 @@ class MainActivity : FlutterActivity() {
     @Synchronized
     private fun startNativeLoopingBgmWav(wavBytes: ByteArray, volume: Float) {
         stopNativeLoopingBgm()
+        val myToken = bgmSessionToken.incrementAndGet()
         bgmVolume = volume.coerceIn(0f, 1f)
         bgmWantedPlaying = true
-        sfxExecutor.execute {
-            try {
-                val pcmOffset = 44
-                val pcmLen = wavBytes.size - pcmOffset
-                val totalFrames = pcmLen / 2
-                if (totalFrames <= 64 || !bgmWantedPlaying) return@execute
-
-                val sampleRate = readWavSampleRate(wavBytes)
-                val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
-                val bufSize = maxOf(pcmLen, minBuf.coerceAtLeast(2048))
-
-                val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-
-                val format = AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-
-                val track = AudioTrack(
-                    attrs,
-                    format,
-                    bufSize,
-                    AudioTrack.MODE_STATIC,
-                    android.media.AudioManager.AUDIO_SESSION_ID_GENERATE
-                )
-                val written = track.write(wavBytes, pcmOffset, pcmLen)
-                if (written > 0 && track.state == AudioTrack.STATE_INITIALIZED && bgmWantedPlaying) {
-                    track.setLoopPoints(0, totalFrames, -1)
-                    track.setVolume(bgmVolume)
-                    track.play()
-                    bgmAudioTrack = track
-                } else {
-                    track.release()
-                }
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun stopNativeRadioStream() {
-        radioStreamToken++
-        val old = radioMediaPlayer
-        radioMediaPlayer = null
-        if (old != null) {
-            sfxExecutor.execute {
+        try {
+            bgmRadioExecutor.execute {
+                var track: AudioTrack? = null
                 try {
-                    if (old.isPlaying) {
-                        old.stop()
+                    val pcmOffset = 44
+                    val pcmLen = wavBytes.size - pcmOffset
+                    val totalFrames = pcmLen / 2
+                    if (totalFrames <= 64 || !bgmWantedPlaying || bgmSessionToken.get() != myToken) {
+                        return@execute
+                    }
+
+                    val sampleRate = readWavSampleRate(wavBytes)
+                    val minBuf = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    val bufSize = maxOf(pcmLen, minBuf.coerceAtLeast(2048))
+
+                    val attrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+
+                    val format = AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+
+                    track = AudioTrack(
+                        attrs,
+                        format,
+                        bufSize,
+                        AudioTrack.MODE_STATIC,
+                        android.media.AudioManager.AUDIO_SESSION_ID_GENERATE
+                    )
+                    val written = track.write(wavBytes, pcmOffset, pcmLen)
+                    if (written > 0 &&
+                        track.state == AudioTrack.STATE_INITIALIZED &&
+                        bgmWantedPlaying &&
+                        bgmSessionToken.get() == myToken
+                    ) {
+                        track.setLoopPoints(0, totalFrames, -1)
+                        track.setVolume(bgmVolume)
+                        track.play()
+                        synchronized(this@MainActivity) {
+                            if (bgmWantedPlaying && bgmSessionToken.get() == myToken) {
+                                bgmAudioTrack = track
+                                track = null
+                            }
+                        }
                     }
                 } catch (_: Throwable) {
                 } finally {
                     try {
-                        old.release()
+                        track?.stop()
                     } catch (_: Throwable) {
                     }
+                    try {
+                        track?.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun stopNativeRadioStream() {
+        radioStreamToken.incrementAndGet()
+        val old = radioMediaPlayer
+        radioMediaPlayer = null
+        if (old != null) {
+            try {
+                bgmRadioExecutor.execute {
+                    try {
+                        if (old.isPlaying) {
+                            old.stop()
+                        }
+                    } catch (_: Throwable) {
+                    } finally {
+                        try {
+                            old.release()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                try {
+                    old.release()
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -386,62 +488,71 @@ class MainActivity : FlutterActivity() {
             .distinct()
         if (candidates.isEmpty()) return
 
-        val token = ++radioStreamToken
+        val token = radioStreamToken.incrementAndGet()
         tryRadioCandidate(candidates, 0, token)
     }
 
     private fun tryRadioCandidate(candidates: List<String>, index: Int, token: Int) {
-        if (token != radioStreamToken || index >= candidates.size) return
+        if (token != radioStreamToken.get() || index >= candidates.size) return
         val streamUrl = candidates[index]
 
-        sfxExecutor.execute {
-            if (token != radioStreamToken) return@execute
-            try {
-                val mp = MediaPlayer()
-                mp.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                mp.setOnPreparedListener { player ->
-                    if (token == radioStreamToken) {
-                        try {
-                            player.setVolume(0.85f, 0.85f)
-                            player.start()
-                            runOnUiThread {
-                                methodChannel?.invokeMethod(
-                                    "onRadioStateChanged",
-                                    mapOf("playing" to true, "url" to streamUrl)
-                                )
+        try {
+            bgmRadioExecutor.execute {
+                if (token != radioStreamToken.get()) return@execute
+                var mp: MediaPlayer? = null
+                try {
+                    mp = MediaPlayer()
+                    mp.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    mp.setOnPreparedListener { player ->
+                        if (token == radioStreamToken.get()) {
+                            try {
+                                player.setVolume(0.85f, 0.85f)
+                                player.start()
+                                runOnUiThread {
+                                    methodChannel?.invokeMethod(
+                                        "onRadioStateChanged",
+                                        mapOf("playing" to true, "url" to streamUrl)
+                                    )
+                                }
+                            } catch (_: Throwable) {
                             }
-                        } catch (_: Throwable) {
+                        } else {
+                            try {
+                                player.release()
+                            } catch (_: Throwable) {
+                            }
                         }
-                    } else {
+                    }
+                    mp.setOnErrorListener { player, _, _ ->
                         try {
                             player.release()
                         } catch (_: Throwable) {
                         }
+                        if (token == radioStreamToken.get() && index + 1 < candidates.size) {
+                            tryRadioCandidate(candidates, index + 1, token)
+                        }
+                        true
                     }
-                }
-                mp.setOnErrorListener { player, _, _ ->
+                    mp.setDataSource(streamUrl)
+                    radioMediaPlayer = mp
+                    mp.prepareAsync()
+                    mp = null // ownership transferred cleanly to radioMediaPlayer/callbacks
+                } catch (_: Throwable) {
                     try {
-                        player.release()
+                        mp?.release()
                     } catch (_: Throwable) {
                     }
-                    if (token == radioStreamToken && index + 1 < candidates.size) {
+                    if (token == radioStreamToken.get() && index + 1 < candidates.size) {
                         tryRadioCandidate(candidates, index + 1, token)
                     }
-                    true
-                }
-                mp.setDataSource(streamUrl)
-                radioMediaPlayer = mp
-                mp.prepareAsync()
-            } catch (_: Throwable) {
-                if (token == radioStreamToken && index + 1 < candidates.size) {
-                    tryRadioCandidate(candidates, index + 1, token)
                 }
             }
+        } catch (_: Throwable) {
         }
     }
 

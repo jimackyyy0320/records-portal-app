@@ -55,6 +55,7 @@ import 'package:student_portal_app/school_lobby/dungeon/dungeon_pixelfx_vfx.dart
 import 'package:student_portal_app/school_lobby/dungeon/dungeon_renderer.dart';
 import 'package:student_portal_app/school_lobby/dungeon/dungeon_screen.dart';
 import 'package:student_portal_app/school_lobby/dungeon/dungeon_settings.dart';
+import 'package:student_portal_app/school_lobby/dungeon/dungeon_story.dart';
 import 'package:student_portal_app/theme/portal_theme.dart';
 
 void main() {
@@ -1943,8 +1944,11 @@ void main() {
         unlockedCharmIds: <String>{'tarsier_lantern', 'sovereign_heart'},
         defeatedBossIds: <String>{'boss_act2_governor'},
       );
-      final mergedSave = saveA.mergeWith(saveB);
+      // Authoritative snapshot wins consumable Shards (anti-duplication & death-penalty integrity!)
+      final mergedSave = saveA.mergeWith(saveB, preferOtherSnapshot: true);
       expect(mergedSave.archipelagoShards, 120);
+      final localWinsMerge = saveA.mergeWith(saveB);
+      expect(localWinsMerge.archipelagoShards, 85);
       expect(mergedSave.bladeTier, DungeonBladeTier.malolosSteel);
       expect(
         mergedSave.unlockedCharmIds,
@@ -2883,7 +2887,7 @@ void main() {
     'Dungeon Part 4/8: 14 Enemy Archetypes, Shield/Laser AI, Rival Mateo & 7 Multi-Phase Era Bosses with Staggered Constitutional Counter-Breaks',
     () {
       // 1. Catalog Integrity: 16 regular archetypes (incl. Spanish Conquistador & Japanese Katana Warrior) + Rival Mateo (17 total) & 7 Multi-Phase Era Bosses (Acts 1..7)
-      expect(kDungeonEnemyArchetypes.length, 17);
+      expect(kDungeonEnemyArchetypes.length, 27);
       expect(kDungeonBossArchetypes.length, 7);
       final bossActs = kDungeonBossArchetypes.values.map((b) => b.actNumber).toSet();
       expect(bossActs, equals(<int>{1, 2, 3, 4, 5, 6, 7}));
@@ -3171,7 +3175,7 @@ void main() {
       // 1. World Scale: 7 Historical Acts x 5 chambers = 35 hand-crafted chambers!
       expect(kDungeonActWorlds.length, 7);
       expect(kDungeonChambersById.length, 35);
-      expect(kDungeonChestRewards.length, 14);
+      expect(kDungeonChestRewards.length, 21);
       expect(kDungeonLoreTablets.length, 14);
 
       // 2. Zero structural errors across ALL 35 chambers (rows, spawns, portals, enemies, bosses, chests, lore)
@@ -3491,9 +3495,13 @@ void main() {
       expect(find.text('CONTINUE AT SANCTUARY BENCH'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Tap Continue -> Live Dungeon World with Diegetic HUD & Silksong Mobile Touch Controls!
+      // Tap Continue -> Story Prologue Cutscene opens cleanly on fresh save; tapping SKIP enters Live Dungeon!
       await tester.tap(find.text('CONTINUE AT SANCTUARY BENCH'));
       await tester.pump(const Duration(milliseconds: 50));
+      if (find.textContaining('SKIP').evaluate().isNotEmpty) {
+        await tester.tap(find.textContaining('SKIP'));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('SLASH'), findsOneWidget);
       expect(find.text('JUMP'), findsOneWidget);
@@ -3754,7 +3762,7 @@ void main() {
     'Overhaul Phases B–D & Part 8: pixelfx Sprite Sheets, All 22 Unique Pixel Characters, Dual-Buffer VFX & Boss Intro Banner',
     (WidgetTester tester) async {
       // 1. Verify all 12 exported `pixelfx` PNG sprite sheets exist on disk & match declared grid dimensions!
-      expect(DungeonPixelfxSheetCache.kSpecs.length, 12);
+      expect(DungeonPixelfxSheetCache.kSpecs.length, 57);
       for (final entry in DungeonPixelfxSheetCache.kSpecs.entries) {
         final spec = entry.value;
         final file = File(spec.assetPath);
@@ -3805,7 +3813,7 @@ void main() {
         ...kDungeonEnemyArchetypes.values,
         ...kDungeonBossArchetypes.values,
       ];
-      expect(allArchetypes.length, 24);
+      expect(allArchetypes.length, 34);
 
       final arenaSpec = lookupDungeonChamber('act7_c5_boss_sovereign');
       final arenaRuntime = DungeonChamberRuntime(arenaSpec);
@@ -4011,14 +4019,14 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(DungeonBossIntroBanner),
-          matching: find.text('DATU MAKISIG'),
+          matching: find.text('DATU LAPU-LAPU'),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: find.byType(DungeonBossIntroBanner),
-          matching: find.text('KEEPER OF THE SANDUGUAN'),
+          matching: find.text('SOVEREIGN CHIEFTAIN OF MACTAN'),
         ),
         findsOneWidget,
       );
@@ -5197,6 +5205,556 @@ void main() {
       Navigator.of(tester.element(find.byKey(const ValueKey('sports_mode_online_tab')))).pop();
       await tester.pumpAndSettle();
       sports.resetForTesting();
+    },
+  );
+
+  testWidgets(
+    'Story Mode Overhaul: 3x Maps, Anti-Exploit Trials, Puzzles, Cloud Merge, Characters Sprites & Narrative Engine',
+    (WidgetTester tester) async {
+      // 1. Verify 3x Expanded Chamber Dimensions & Zero Structural Map Errors
+      expect(lookupDungeonChamber('act1_c1_shore').cols, greaterThanOrEqualTo(180));
+      expect(lookupDungeonChamber('act2_c2_belltower').cols, greaterThanOrEqualTo(200));
+      expect(lookupDungeonChamber('act3_c3_sanctuary').cols, greaterThanOrEqualTo(120));
+      expect(lookupDungeonChamber('act5_c4_mateo_bunker').cols, greaterThanOrEqualTo(210));
+      expect(lookupDungeonChamber('act7_c5_boss_sovereign').cols, greaterThanOrEqualTo(140));
+      expect(validateAllDungeonMaps(), isEmpty);
+
+      // 2. Verify Anti-Exploit Bench Mastery Trials (1st solve grants Shards/XP; 2nd solve grants 0!)
+      const baseProg = DungeonProgressSave(archipelagoShards: 10);
+      final q0 = kDungeonMasteryTrials.first;
+      final firstTry = DungeonBenchLogic.applyMasteryTrialAnswer(
+        progress: baseProg,
+        question: q0,
+        selectedIndex: q0.correctIndex,
+      );
+      expect(firstTry.success, isTrue);
+      expect(firstTry.xpAwarded, 50);
+      expect(firstTry.progress.archipelagoShards, 45);
+      expect(firstTry.progress.completedMasteryTrialIds, contains(q0.id));
+
+      final repeatTry = DungeonBenchLogic.applyMasteryTrialAnswer(
+        progress: firstTry.progress,
+        question: q0,
+        selectedIndex: q0.correctIndex,
+      );
+      expect(repeatTry.success, isTrue);
+      expect(repeatTry.xpAwarded, 0);
+      expect(repeatTry.progress.archipelagoShards, 45);
+      expect(repeatTry.message, contains('Review Mode'));
+
+      // Deterministic choice shuffling keeps exact index permutation
+      final perm = dungeonShuffledChoiceIndices(q0.id, q0.choices.length);
+      expect(perm.length, q0.choices.length);
+      expect(perm.toSet().length, q0.choices.length);
+
+      // 3. Verify New Puzzles: Push Block -> Pressure Plate -> Plate Gate, Timed Bell -> Timed Gate, Waystone
+      final puzzleSpec = DungeonChamberSpec(
+        id: 'test_puzzle_room',
+        actNumber: 1,
+        title: 'Puzzle Test Chamber',
+        subtitle: 'Unit Test',
+        asciiGrid: const <String>[
+          '##################',
+          '#................#',
+          '#................#',
+          '#...W..@._&..!.%.#',
+          '##################',
+        ],
+        defaultSpawnCol: 2,
+        defaultSpawnRow: 3,
+      );
+      final pChamber = DungeonChamberRuntime(puzzleSpec);
+      final phys = DungeonPhysicsEngine();
+      final combat = DungeonCombatEngine();
+
+      // Plate Gate '&' starts solid; Timed Gate '%' starts solid
+      expect(pChamber.isSolidAt(10, 3), isTrue);
+      expect(pChamber.isSolidAt(15, 3), isTrue);
+      expect(pChamber.pushBlocks.length, 1);
+
+      // Walk through Waystone 'W' (col 4) -> lights up!
+      final pHero = DungeonPlayerPhysicsState(
+        x: 3.5 * kDungeonTileSize,
+        y: 4 * kDungeonTileSize - 15.0,
+        isGrounded: true,
+      );
+      final wsEvents = phys.step(
+        dt: 1.0 / 60.0,
+        player: pHero,
+        chamber: pChamber,
+        input: const DungeonPlayerInput(moveX: 1.0),
+      );
+      expect(pChamber.activatedWaystones.isNotEmpty, isTrue);
+      expect(
+        wsEvents.any((e) => e.kind == DungeonPhysicsEventKind.waystoneLit),
+        isTrue,
+      );
+
+      // Push block onto Pressure Plate '_' (col 9) -> unlocks Plate Gate '&' (col 10)!
+      pChamber.pushBlocks.first.x = 9 * kDungeonTileSize;
+      final plateEvents = phys.step(
+        dt: 1.0 / 60.0,
+        player: pHero,
+        chamber: pChamber,
+        input: const DungeonPlayerInput(),
+      );
+      expect(pChamber.plateGateUnlocked, isTrue);
+      expect(pChamber.isSolidAt(10, 3), isFalse);
+      expect(
+        plateEvents.any((e) => e.kind == DungeonPhysicsEventKind.plateGateUnlocked),
+        isTrue,
+      );
+
+      // Strike Timed Brass Bell '!' (col 13) -> opens Timed Gate '%' (col 15) for 11s!
+      pHero.x = 12 * kDungeonTileSize;
+      pHero.facing = 1;
+      final bellEvents = combat.step(
+        dt: 1.0 / 60.0,
+        player: pHero,
+        chamber: pChamber,
+        input: const DungeonPlayerInput(slashJustPressed: true),
+        progress: const DungeonProgressSave(),
+        physicsEngine: phys,
+      );
+      expect(pChamber.timedGateTimer, greaterThan(10.0));
+      expect(pChamber.isSolidAt(15, 3), isFalse);
+      expect(
+        bellEvents.any((e) => e.kind == DungeonCombatEventKind.timedGateOpened),
+        isTrue,
+      );
+
+      // 4. Verify Cloud Save Merge preserves cloud checkpoint, loadout & mission kills when cloud wins
+      const localSave = DungeonProgressSave(
+        checkpointChamberId: 'act1_c1_shore',
+        checkpointCol: 4,
+        checkpointRow: 25,
+        activeSkill: DungeonSilkSkillId.sanduguanThread,
+        actMissionKills: <int, int>{1: 2},
+      );
+      const cloudSave = DungeonProgressSave(
+        checkpointChamberId: 'act5_c3_sanctuary',
+        checkpointCol: 54,
+        checkpointRow: 21,
+        unlockedSkills: <DungeonSilkSkillId>{
+          DungeonSilkSkillId.sanduguanThread,
+          DungeonSilkSkillId.silkBind,
+          DungeonSilkSkillId.habeasAegis,
+        },
+        activeSkill: DungeonSilkSkillId.habeasAegis,
+        completedMasteryTrialIds: <String>{'trial_1'},
+        actMissionKills: <int, int>{1: 4, 5: 3},
+      );
+      final mergedCloud = localSave.mergeWith(cloudSave, preferOtherSnapshot: true);
+      expect(mergedCloud.checkpointChamberId, 'act5_c3_sanctuary');
+      expect(mergedCloud.activeSkill, DungeonSilkSkillId.habeasAegis);
+      expect(mergedCloud.completedMasteryTrialIds, contains('trial_1'));
+      expect(mergedCloud.actMissionKills[1], 4);
+      expect(mergedCloud.actMissionKills[5], 3);
+
+      // 5. Verify Narrative Engine & Cutscene / Story Journal Widgets
+      expect(kDungeonStoryScenes.length, greaterThanOrEqualTo(18));
+      final prologue = storySceneById('story_prologue');
+      expect(prologue, isNotNull);
+      var sceneFinished = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DungeonStoryOverlayModal(
+              scene: prologue!,
+              onComplete: () => sceneFinished = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('SKIP'), findsOneWidget);
+      await tester.tap(find.textContaining('SKIP'));
+      await tester.pump();
+      expect(sceneFinished, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Story Mode Wave 2: 12 PixelFX Sheets, Realistic Physics, 6 Weapons, 4 Progressive Skills, 5 Traps, 32 Era Props, 20% Death Penalty, Pooled VFX & Sovereign HUD',
+    (WidgetTester tester) async {
+      // 1. All 12 new pixelfx VFX sheets registered cleanly (total 57 specs)
+      expect(DungeonPixelfxSheetCache.kSpecs.length, 57);
+      for (final key in const <String>[
+        'explosion_cannon',
+        'smoke_blink',
+        'aura_rally',
+        'slam_quake',
+        'waystone_beam',
+        'rune_unlock',
+        'ambush_seal',
+        'boss_phase',
+        'torch_flame',
+        'pickup_glint',
+        'trap_flame_vent',
+        'arrow_burst',
+      ]) {
+        final spec = DungeonPixelfxSheetCache.kSpecs[key];
+        expect(spec, isNotNull, reason: 'Missing pixelfx spec $key');
+        expect(spec!.frames, greaterThanOrEqualTo(10));
+      }
+
+      // 2. Permanent 20% Commodity Loss on Death (Shards & Elixirs reduced, Weapons/Charms/Seals/Skills safe!)
+      const richSave = DungeonProgressSave(
+        archipelagoShards: 125,
+        elixirCount: 5,
+        heroLevel: 5,
+        unlockedWeaponIds: <String>{'kris_needle', 'kampilan_greatsword'},
+        equippedWeaponId: 'kampilan_greatsword',
+        defeatedBossIds: <String>{'boss_datu_makisig'},
+      );
+      final penalty = richSave.applyDeathCommodityPenalty();
+      expect(penalty.lostShards, 25); // ceil(125 * 0.20)
+      expect(penalty.lostElixirs, 1); // ceil(5 * 0.20)
+      expect(penalty.progress.archipelagoShards, 100);
+      expect(penalty.progress.elixirCount, 4);
+      expect(penalty.progress.heroLevel, 5);
+      expect(penalty.progress.equippedWeaponId, 'kampilan_greatsword');
+      expect(penalty.progress.defeatedBossIds, contains('boss_datu_makisig'));
+      // Zero commodities stay cleanly at 0
+      final zeroPenalty =
+          const DungeonProgressSave(archipelagoShards: 0, elixirCount: 0)
+              .applyDeathCommodityPenalty();
+      expect(zeroPenalty.lostShards, 0);
+      expect(zeroPenalty.lostElixirs, 0);
+
+      // 3. 6 Purchasable & Swappable Filipino Historical Weapons + Armory Shop + Combat Wiring
+      expect(kDungeonWeaponCatalog.length, 6);
+      const weaponProg = DungeonProgressSave(archipelagoShards: 300);
+      final buyBow = DungeonBenchLogic.buyOrEquipWeapon(weaponProg, 'pana_war_bow');
+      expect(buyBow.success, isTrue);
+      expect(buyBow.progress.equippedWeaponId, 'pana_war_bow');
+      expect(buyBow.progress.unlockedWeaponIds, contains('pana_war_bow'));
+      expect(buyBow.progress.archipelagoShards, 300 - weaponSpecById('pana_war_bow').shardCost);
+      // JSON round-trip preserves Hero Level, XP & Weapons!
+      final roundTrip = DungeonProgressSave.fromJson(buyBow.progress.toJson());
+      expect(roundTrip.equippedWeaponId, 'pana_war_bow');
+      expect(roundTrip.unlockedWeaponIds, contains('pana_war_bow'));
+
+      // Pana War Bow fires piercing war_arrow_ projectile on SLASH!
+      const flatArena = DungeonChamberSpec(
+        id: 'test_w2_combat',
+        actNumber: 3,
+        title: 'Wave 2 Combat Test',
+        subtitle: 'Weapons & Skills',
+        asciiGrid: <String>[
+          '########################',
+          '#......................#',
+          '#......................#',
+          '#......................#',
+          '#......................#',
+          '########################',
+        ],
+        defaultSpawnCol: 2,
+        defaultSpawnRow: 4,
+      );
+      final cChamber = DungeonChamberRuntime(flatArena);
+      final phys = DungeonPhysicsEngine();
+      final combat = DungeonCombatEngine();
+      final hero = DungeonPlayerPhysicsState(
+        x: 3 * kDungeonTileSize,
+        y: 5 * kDungeonTileSize - 15.0,
+        facing: 1,
+        isGrounded: true,
+      );
+      combat.step(
+        dt: 1 / 60,
+        player: hero,
+        chamber: cChamber,
+        input: const DungeonPlayerInput(slashJustPressed: true),
+        progress: buyBow.progress,
+        physicsEngine: phys,
+      );
+      expect(
+        combat.projectiles.any((p) => p.id.startsWith('war_arrow_') && p.isPlayerOwned),
+        isTrue,
+      );
+
+      // 4. Hero Leveling & 4 Progressive Character Skills (Double Jump Lv2, Jump Dash Lv3, Hook Attack Lv4, Jump Meteor Landing Lv5)
+      expect(kDungeonCharacterSkills.length, 4);
+      const lvProg = DungeonProgressSave(heroLevel: 1, heroXp: 0);
+      expect(lvProg.hasCharacterSkill(DungeonCharacterSkillId.doubleJump), isFalse);
+      final lv2 = lvProg.grantHeroXp(150);
+      expect(lv2.leveledUp, isTrue);
+      expect(lv2.progress.heroLevel, greaterThanOrEqualTo(2));
+      expect(lv2.progress.hasCharacterSkill(DungeonCharacterSkillId.doubleJump), isTrue);
+      final lv5 = lvProg.grantHeroXp(2000);
+      expect(lv5.progress.heroLevel, greaterThanOrEqualTo(5));
+      for (final id in DungeonCharacterSkillId.values) {
+        expect(lv5.progress.hasCharacterSkill(id), isTrue);
+      }
+
+      // Hook Attack (Lv4) latches onto an enemy and delivers 1.4x Hook Strike!
+      final hookTarget = _MockCombatTarget(
+        id: 'hook_foe',
+        hitbox: Rect.fromLTWH(7 * kDungeonTileSize, 4 * kDungeonTileSize, 16, 16),
+        hp: 100,
+      );
+      final hookHero = DungeonPlayerPhysicsState(
+        x: 3 * kDungeonTileSize,
+        y: 5 * kDungeonTileSize - 15.0,
+        facing: 1,
+        isGrounded: true,
+      );
+      final hookStartEvs = combat.step(
+        dt: 1 / 60,
+        player: hookHero,
+        chamber: cChamber,
+        input: const DungeonPlayerInput(grappleJustPressed: true),
+        progress: lv5.progress,
+        physicsEngine: phys,
+        targets: <DungeonCombatTarget>[hookTarget],
+      );
+      expect(hookHero.hookAttackActive, isTrue);
+      expect(hookStartEvs, isNotEmpty);
+
+      // Jump Meteor Landing (Lv5): Down + Dash mid-air -> meteorDiveActive -> meteorLanded AoE!
+      final meteorHero = DungeonPlayerPhysicsState(
+        x: 5 * kDungeonTileSize,
+        y: 2 * kDungeonTileSize,
+        facing: 1,
+        isGrounded: false,
+      );
+      phys.step(
+        dt: 1 / 60,
+        player: meteorHero,
+        chamber: cChamber,
+        input: const DungeonPlayerInput(moveY: 1.0, dashJustPressed: true),
+        hasMeteorLandingSkill: true,
+      );
+      expect(meteorHero.meteorDiveActive, isTrue);
+      var sawMeteorLanded = false;
+      for (var i = 0; i < 40; i++) {
+        final evs = phys.step(
+          dt: 1 / 60,
+          player: meteorHero,
+          chamber: cChamber,
+          input: const DungeonPlayerInput(),
+          hasMeteorLandingSkill: true,
+        );
+        if (evs.any((e) => e.kind == DungeonPhysicsEventKind.meteorLanded)) {
+          sawMeteorLanded = true;
+          break;
+        }
+      }
+      expect(sawMeteorLanded, isTrue);
+
+      // 5. All 5 Environmental Trap Types & 32 Non-Moving Era World Props Validated Across All 35 Chambers!
+      expect(validateAllDungeonMaps(), isEmpty);
+      final act1Shore = lookupDungeonChamber('act1_c1_shore');
+      expect(act1Shore.worldProps, isNotEmpty);
+      final act1Runtime = DungeonChamberRuntime(act1Shore);
+      expect(act1Runtime.traps, isNotEmpty);
+
+      // Escalating Act Difficulty Multipliers & Anti-Repeat Unpredictable Enemy AI
+      expect(
+        DungeonEnemyManager.actDifficultySpeedScale(7),
+        greaterThan(DungeonEnemyManager.actDifficultySpeedScale(1)),
+      );
+      expect(
+        DungeonEnemyManager.actDifficultyCooldownScale(7),
+        lessThan(DungeonEnemyManager.actDifficultyCooldownScale(1)),
+      );
+
+      // 6. Pooled Zero-Allocation VFX Engine + Static Terrain Picture Cache + Redesigned Sovereign HUD & Milestone Overlay
+      final vfx = DungeonPixelfxVfxManager();
+      vfx.spawnCannonExplosion(x: 40, y: 40);
+      vfx.spawnBlinkSmoke(x: 50, y: 40);
+      vfx.spawnRallyAura(x: 60, y: 40);
+      vfx.spawnSlamQuake(x: 70, y: 40);
+      vfx.spawnWaystoneBeam(x: 80, y: 40);
+      vfx.spawnRuneUnlock(x: 90, y: 40);
+      vfx.spawnAmbushSeal(x: 100, y: 40);
+      vfx.spawnBossPhaseBurst(x: 110, y: 40);
+      vfx.spawnPickupGlint(x: 120, y: 40);
+      expect(vfx.activeBurstCount, 9);
+      for (var i = 0; i < 60; i++) {
+        vfx.step(0.05);
+      }
+      expect(vfx.activeCount, 0);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                DungeonDiegeticHud(
+                  player: hero,
+                  progress: lv5.progress.copyWith(
+                    archipelagoShards: 220,
+                    equippedWeaponId: 'kampilan_greatsword',
+                  ),
+                  chamber: act1Shore,
+                  onOpenMap: () {},
+                  onTogglePause: () {},
+                  onUseElixir: () {},
+                ),
+                const DungeonMilestoneBannerOverlay(
+                  title: 'LEVEL 5 — JUMP METEOR LANDING!',
+                  subtitle: 'Blazing aerial dive slam unlocked!',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('KAMPILAN'), findsOneWidget);
+      expect(find.textContaining('LEVEL 5 — JUMP METEOR LANDING!'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      DungeonWorldPainter.invalidateStaticChamberCache();
+
+      // 7. Debug Report Story Mode Regression Checks:
+      // 7a. MergeWith closes Shard/Elixir duplication & 20% death-penalty bypass!
+      const afterSpendLocal = DungeonProgressSave(
+        archipelagoShards: 40,
+        elixirCount: 1,
+        unlockedWeaponIds: <String>{'kris_needle', 'pana_war_bow'},
+        equippedWeaponId: 'pana_war_bow',
+        discoveredChamberIds: <String>{'act1_c1_shore', 'act1_c2_grotto'},
+      );
+      const staleCloud = DungeonProgressSave(
+        archipelagoShards: 250,
+        elixirCount: 5,
+        discoveredChamberIds: <String>{'act1_c1_shore', 'act1_c2_grotto'},
+      );
+      final noDupMerge = afterSpendLocal.mergeWith(staleCloud);
+      expect(noDupMerge.archipelagoShards, 40);
+      expect(noDupMerge.elixirCount, 1);
+      expect(noDupMerge.unlockedWeaponIds, contains('pana_war_bow'));
+
+      // 7b. Hazard respawn cancels active Meteor Dive & Hook Attack!
+      const hazardChamberSpec = DungeonChamberSpec(
+        id: 'test_hazard_cancel',
+        actNumber: 1,
+        title: 'Hazard Cancel Test',
+        subtitle: 'Debug Report 3.2 & 3.3',
+        asciiGrid: <String>[
+          '############',
+          '#..........#',
+          '#...%......#',
+          '#MM^^^^^MMM#',
+          '############',
+        ],
+        defaultSpawnCol: 1,
+        defaultSpawnRow: 2,
+      );
+      final hzChamber = DungeonChamberRuntime(hazardChamberSpec);
+      final hzHero = DungeonPlayerPhysicsState(
+        x: 4 * kDungeonTileSize,
+        y: 3 * kDungeonTileSize - 12.0,
+      )
+        ..lastSafeGroundX = 1 * kDungeonTileSize
+        ..lastSafeGroundY = 2 * kDungeonTileSize
+        ..meteorDiveActive = true
+        ..hookAttackActive = true
+        ..hookAttackTargetId = 'dummy_foe';
+      phys.step(
+        dt: 1 / 60,
+        player: hzHero,
+        chamber: hzChamber,
+        input: const DungeonPlayerInput(),
+      );
+      expect(hzHero.meteorDiveActive, isFalse);
+      expect(hzHero.hookAttackActive, isFalse);
+      expect(hzHero.hookAttackTargetId, isNull);
+
+      // 7c. Closing Timed Gate ejects overlapping player so no soft-lock!
+      hzChamber.timedGateTimer = 0.01;
+      hzHero
+        ..x = 4 * kDungeonTileSize
+        ..y = 2 * kDungeonTileSize
+        ..invulnTimer = 2.0;
+      phys.step(
+        dt: 0.02,
+        player: hzHero,
+        chamber: hzChamber,
+        input: const DungeonPlayerInput(),
+      );
+      expect(hzChamber.timedGateTimer, 0.0);
+      expect(hzChamber.isSolidAt(4, 2), isTrue);
+      // Player hitbox no longer overlaps tile (4,2)
+      final closedGateRect = Rect.fromLTWH(
+        4 * kDungeonTileSize,
+        2 * kDungeonTileSize,
+        kDungeonTileSize,
+        kDungeonTileSize,
+      );
+      expect(hzHero.hitbox.overlaps(closedGateRect), isFalse);
+
+      // 7d. Ambush wave respects Act difficulty scaling!
+      final ambMgr = DungeonEnemyManager(seed: 42);
+      ambMgr.spawnAdditionalWave(
+        const <DungeonEnemySpawnSpec>[
+          DungeonEnemySpawnSpec(
+            spawnId: 'amb_act7',
+            archetypeId: 'barangay_scout',
+            col: 5,
+            row: 4,
+          ),
+        ],
+        actNumber: 7,
+      );
+      expect(ambMgr.enemies.first.aiActTier, 7);
+      expect(
+        ambMgr.enemies.first.maxHp,
+        greaterThan(kDungeonEnemyArchetypes['barangay_scout']!.maxHp),
+      );
+
+      // 7e. Act IV & Act VII post-boss cutscenes exist, heroNickname renders, and Story Journal spoiler-gates late bosses!
+      expect(storySceneById('story_post_boss_commonwealth_warden'), isNotNull);
+      expect(storySceneById('story_post_boss_sovereign_guardian'), isNotNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DungeonStoryJournalView(
+              progress: const DungeonProgressSave(),
+              currentActNumber: 1,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final act7Finder =
+          find.textContaining('??? — Act 7 Historical Challenger');
+      await tester.scrollUntilVisible(
+        act7Finder,
+        250.0,
+        scrollable: find.byType(Scrollable),
+      );
+      expect(act7Finder, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 7f. Per-Act sprite sheet subsets exist in kSpecs and keep peak VRAM bounded
+      expect(
+        DungeonPixelfxSheetCache.kCoreVfxKeys
+            .every(DungeonPixelfxSheetCache.kSpecs.containsKey),
+        isTrue,
+      );
+      for (var act = 1; act <= 7; act++) {
+        final actKeys = DungeonPixelfxSheetCache.characterKeysForAct(act);
+        expect(
+          actKeys.every(DungeonPixelfxSheetCache.kSpecs.containsKey),
+          isTrue,
+        );
+      }
+      expect(
+        DungeonPixelfxSheetCache.characterKeysForAct(1),
+        contains('char_lapu_lapu_attack'),
+      );
+      expect(
+        DungeonPixelfxSheetCache.characterKeysForAct(1),
+        isNot(contains('char_samurai_boss_attack1')),
+      );
+      expect(
+        DungeonPixelfxSheetCache.characterKeysForAct(5),
+        contains('char_samurai_boss_attack1'),
+      );
     },
   );
 }

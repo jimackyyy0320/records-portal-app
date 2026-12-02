@@ -121,22 +121,22 @@ class _JoystickPainter extends CustomPainter {
       baseRadius,
       Paint()
         ..color =
-            const Color(0xFF0F172A).withOpacity(isDragging ? 0.80 : 0.62),
+            const Color(0xFF0F172A).withValues(alpha: isDragging ? 0.80 : 0.62),
     );
     canvas.drawCircle(
       center,
       baseRadius - 1.5,
       Paint()
         ..color = isDragging
-            ? const Color(0xFF38BDF8).withOpacity(0.85)
-            : Colors.white.withOpacity(0.24)
+            ? const Color(0xFF38BDF8).withValues(alpha: 0.85)
+            : Colors.white.withValues(alpha: 0.24)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0,
     );
 
     // Subtle D-pad directional chevrons
     final arrowPaint = Paint()
-      ..color = Colors.white.withOpacity(0.32)
+      ..color = Colors.white.withValues(alpha: 0.32)
       ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
@@ -168,7 +168,7 @@ class _JoystickPainter extends CustomPainter {
     canvas.drawCircle(
       knobCenter + const Offset(0, 3),
       23,
-      Paint()..color = Colors.black.withOpacity(0.42),
+      Paint()..color = Colors.black.withValues(alpha: 0.42),
     );
     canvas.drawCircle(
       knobCenter,
@@ -176,7 +176,7 @@ class _JoystickPainter extends CustomPainter {
       Paint()
         ..color = isDragging
             ? const Color(0xFF0284C7)
-            : const Color(0xFF1E293B).withOpacity(0.95),
+            : const Color(0xFF1E293B).withValues(alpha: 0.95),
     );
     canvas.drawCircle(
       knobCenter,
@@ -184,14 +184,14 @@ class _JoystickPainter extends CustomPainter {
       Paint()
         ..color = isDragging
             ? const Color(0xFF7DD3FC)
-            : Colors.white.withOpacity(0.45)
+            : Colors.white.withValues(alpha: 0.45)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0,
     );
     canvas.drawCircle(
       knobCenter,
       5,
-      Paint()..color = Colors.white.withOpacity(0.85),
+      Paint()..color = Colors.white.withValues(alpha: 0.85),
     );
   }
 
@@ -440,17 +440,17 @@ class SchoolLobbyInteractCluster extends StatelessWidget {
                     end: Alignment.bottomRight,
                   )
                 : null,
-            color: hasZone ? null : const Color(0xFF0F172A).withOpacity(0.75),
+            color: hasZone ? null : const Color(0xFF0F172A).withValues(alpha: 0.75),
             border: Border.all(
               color: hasZone
-                  ? Colors.white.withOpacity(0.85)
-                  : Colors.white.withOpacity(0.18),
+                  ? Colors.white.withValues(alpha: 0.85)
+                  : Colors.white.withValues(alpha: 0.18),
               width: hasZone ? 2.0 : 1.2,
             ),
             boxShadow: hasZone
                 ? [
                     BoxShadow(
-                      color: accent.withOpacity(0.55),
+                      color: accent.withValues(alpha: 0.55),
                       blurRadius: 16,
                       spreadRadius: 1,
                       offset: const Offset(0, 4),
@@ -458,7 +458,7 @@ class SchoolLobbyInteractCluster extends StatelessWidget {
                   ]
                 : [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.35),
+                      color: Colors.black.withValues(alpha: 0.35),
                       blurRadius: 8,
                       offset: const Offset(0, 3),
                     ),
@@ -513,7 +513,7 @@ class SchoolLobbyInteractCluster extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
                               color: hasZone
-                                  ? Colors.white.withOpacity(0.92)
+                                  ? Colors.white.withValues(alpha: 0.92)
                                   : Colors.white38,
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
@@ -557,8 +557,8 @@ class _MiniActionPill extends StatelessWidget {
       message: tooltip,
       child: Material(
         color: isSelected
-            ? activeColor.withOpacity(0.92)
-            : const Color(0xFF0F172A).withOpacity(0.84),
+            ? activeColor.withValues(alpha: 0.92)
+            : const Color(0xFF0F172A).withValues(alpha: 0.84),
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -575,10 +575,10 @@ class _MiniActionPill extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: isSelected
-                    ? Colors.white.withOpacity(0.9)
+                    ? Colors.white.withValues(alpha: 0.9)
                     : (accentColor != null
-                        ? activeColor.withOpacity(0.55)
-                        : Colors.white.withOpacity(0.22)),
+                        ? activeColor.withValues(alpha: 0.55)
+                        : Colors.white.withValues(alpha: 0.22)),
                 width: isSelected ? 1.5 : 1.1,
               ),
             ),

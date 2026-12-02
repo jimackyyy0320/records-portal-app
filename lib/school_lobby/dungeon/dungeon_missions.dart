@@ -208,8 +208,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Keeper of Customary Law',
     actNumber: 1,
     chamberId: 'act1_c1_shore',
-    col: 7,
-    row: 17,
+    col: 8,
+    row: 25,
     role: DungeonNpcRole.questGiver,
     missionId: 'mission_act1_fisherfolk',
     outfitPrimary: Color(0xFF3E8948),
@@ -231,8 +231,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Balangay Craftsman',
     actNumber: 1,
     chamberId: 'act1_c2_grotto',
-    col: 54,
-    row: 19,
+    col: 176,
+    row: 29,
     role: DungeonNpcRole.captiveCitizen,
     missionId: 'mission_act1_fisherfolk',
     outfitPrimary: Color(0xFF733E39),
@@ -255,8 +255,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'La Solidaridad Chronicler',
     actNumber: 2,
     chamberId: 'act2_c1_gates',
-    col: 7,
-    row: 17,
+    col: 8,
+    row: 25,
     role: DungeonNpcRole.questGiver,
     missionId: 'mission_act2_fend_spaniards',
     outfitPrimary: Color(0xFF124E89),
@@ -278,8 +278,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Underground Press Printer',
     actNumber: 2,
     chamberId: 'act2_c2_belltower',
-    col: 56,
-    row: 19,
+    col: 176,
+    row: 29,
     role: DungeonNpcRole.captiveCitizen,
     missionId: 'mission_act2_fend_spaniards',
     outfitPrimary: Color(0xFFEAD4AA),
@@ -301,8 +301,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Custodian of the Seal',
     actNumber: 3,
     chamberId: 'act3_c1_nave',
-    col: 7,
-    row: 17,
+    col: 8,
+    row: 25,
     role: DungeonNpcRole.questGiver,
     missionId: 'mission_act3_barasoain_charter',
     outfitPrimary: Color(0xFFA22633),
@@ -323,8 +323,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Malolos Assembly Clerk',
     actNumber: 3,
     chamberId: 'act3_c2_catacombs',
-    col: 58,
-    row: 19,
+    col: 176,
+    row: 29,
     role: DungeonNpcRole.captiveCitizen,
     missionId: 'mission_act3_barasoain_charter',
     outfitPrimary: Color(0xFF3A4466),
@@ -346,8 +346,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Civic Works Architect',
     actNumber: 4,
     chamberId: 'act4_c1_viaduct',
-    col: 7,
-    row: 17,
+    col: 8,
+    row: 25,
     role: DungeonNpcRole.questGiver,
     missionId: 'mission_act4_skybridge_relays',
     outfitPrimary: Color(0xFF0099DB),
@@ -368,8 +368,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Commonwealth Signal Crew',
     actNumber: 4,
     chamberId: 'act4_c2_clocktower',
-    col: 58,
-    row: 19,
+    col: 176,
+    row: 29,
     role: DungeonNpcRole.captiveCitizen,
     missionId: 'mission_act4_skybridge_relays',
     outfitPrimary: Color(0xFF265C42),
@@ -392,8 +392,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Hunters-ROTC Guerrilla Scout',
     actNumber: 5,
     chamberId: 'act5_c1_tunnel',
-    col: 7,
-    row: 17,
+    col: 8,
+    row: 25,
     role: DungeonNpcRole.questGiver,
     missionId: 'mission_act5_japanese_bunkers',
     outfitPrimary: Color(0xFF265C42),
@@ -416,8 +416,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Resistance Field Nurse',
     actNumber: 5,
     chamberId: 'act5_c2_trenches',
-    col: 58,
-    row: 19,
+    col: 176,
+    row: 29,
     role: DungeonNpcRole.captiveCitizen,
     missionId: 'mission_act5_japanese_bunkers',
     outfitPrimary: Color(0xFFEAD4AA),
@@ -439,8 +439,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Campus Collegian Writer',
     actNumber: 6,
     chamberId: 'act6_c1_precinct',
-    col: 7,
-    row: 17,
+    col: 8,
+    row: 25,
     role: DungeonNpcRole.questGiver,
     missionId: 'mission_act6_mosquito_press',
     outfitPrimary: Color(0xFF68386C),
@@ -460,8 +460,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Mosquito Press Chronicler',
     actNumber: 6,
     chamberId: 'act6_c2_panopticon',
-    col: 58,
-    row: 19,
+    col: 176,
+    row: 29,
     role: DungeonNpcRole.captiveCitizen,
     missionId: 'mission_act6_mosquito_press',
     outfitPrimary: Color(0xFF3A4466),
@@ -483,8 +483,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Civic Educator & Poll Watcher',
     actNumber: 7,
     chamberId: 'act7_c1_ascension',
-    col: 7,
-    row: 17,
+    col: 8,
+    row: 25,
     role: DungeonNpcRole.questGiver,
     missionId: 'mission_act7_sovereign_vigil',
     outfitPrimary: Color(0xFFFEAE34),
@@ -504,8 +504,8 @@ const List<DungeonNpcAllySpec> kDungeonNpcAllies = <DungeonNpcAllySpec>[
     roleTitle: 'Youth Charter Bearer',
     actNumber: 7,
     chamberId: 'act7_c2_scales',
-    col: 60,
-    row: 19,
+    col: 176,
+    row: 29,
     role: DungeonNpcRole.captiveCitizen,
     missionId: 'mission_act7_sovereign_vigil',
     outfitPrimary: Color(0xFF0099DB),
@@ -534,7 +534,7 @@ List<DungeonNpcAllySpec> npcsForChamber(String chamberId) {
 }
 
 /// Tracks per-Act enemy clears and citizen rescues, awarding mission completion
-/// bonuses cleanly into [DungeonProgressSave].
+/// bonuses cleanly into [DungeonProgressSave] (persisted across restarts & cloud sync!).
 class DungeonMissionTracker {
   final Map<int, int> _actEnemyClears = <int, int>{};
 
@@ -543,7 +543,15 @@ class DungeonMissionTracker {
     if (progress.completedMissionIds.contains(spec.id)) {
       return spec.requiredEnemyClears;
     }
-    return (_actEnemyClears[actNumber] ?? 0).clamp(0, spec.requiredEnemyClears);
+    final persisted = progress.actMissionKills[actNumber] ?? 0;
+    final mem = _actEnemyClears[actNumber] ?? 0;
+    return math.max(persisted, mem).clamp(0, spec.requiredEnemyClears);
+  }
+
+  void hydrateFromSave(DungeonProgressSave progress) {
+    _actEnemyClears
+      ..clear()
+      ..addAll(progress.actMissionKills);
   }
 
   void resetForTesting() {
@@ -562,8 +570,13 @@ class DungeonMissionTracker {
     if (progress.completedMissionIds.contains(spec.id)) {
       return (progress: progress, completedMission: null);
     }
-    _actEnemyClears[actNumber] = (_actEnemyClears[actNumber] ?? 0) + 1;
-    return _evaluateCompletion(spec: spec, progress: progress);
+    final nextKills =
+        math.max(progress.actMissionKills[actNumber] ?? 0, _actEnemyClears[actNumber] ?? 0) + 1;
+    _actEnemyClears[actNumber] = nextKills;
+    final updatedKillsMap = Map<int, int>.from(progress.actMissionKills)
+      ..[actNumber] = nextKills;
+    final updatedProgress = progress.copyWith(actMissionKills: updatedKillsMap);
+    return _evaluateCompletion(spec: spec, progress: updatedProgress);
   }
 
   /// Marks an NPC interacted/rescued and evaluates whether the Act's story mission is now complete.
@@ -603,7 +616,10 @@ class DungeonMissionTracker {
     if (progress.completedMissionIds.contains(spec.id)) {
       return (progress: progress, completedMission: null);
     }
-    final kills = _actEnemyClears[spec.actNumber] ?? 0;
+    final kills = math.max(
+      progress.actMissionKills[spec.actNumber] ?? 0,
+      _actEnemyClears[spec.actNumber] ?? 0,
+    );
     if (kills < spec.requiredEnemyClears) {
       return (progress: progress, completedMission: null);
     }

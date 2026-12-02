@@ -221,7 +221,7 @@ class _RestSpotPickerSheet extends StatelessWidget {
               ? const Color(0xFFF59E0B)
               : (isGroupStudySpace
                   ? const Color(0xFF38BDF8)
-                  : const Color(0xFF10B981).withOpacity(0.55)),
+                  : const Color(0xFF10B981).withValues(alpha: 0.55)),
           width: 1.6,
         ),
       ),
@@ -242,7 +242,7 @@ class _RestSpotPickerSheet extends StatelessWidget {
                             : (isGroupStudySpace
                                 ? const Color(0xFF38BDF8)
                                 : const Color(0xFF10B981)))
-                        .withOpacity(0.18),
+                        .withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
                       color: isPersonalClassroomTable
@@ -444,8 +444,8 @@ class _RestOptionCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
         decoration: BoxDecoration(
           color: isSelected
-              ? color.withOpacity(0.24)
-              : const Color(0xFF1E293B).withOpacity(0.85),
+              ? color.withValues(alpha: 0.24)
+              : const Color(0xFF1E293B).withValues(alpha: 0.85),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? color : Colors.white12,
@@ -576,7 +576,7 @@ class _ThoughtBubbleComposerSheetState
             color: const Color(0xFF0F172A),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: const Color(0xFF38BDF8).withOpacity(0.55),
+              color: const Color(0xFF38BDF8).withValues(alpha: 0.55),
               width: 1.6,
             ),
           ),
@@ -593,7 +593,7 @@ class _ThoughtBubbleComposerSheetState
                       height: 44,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF38BDF8).withOpacity(0.18),
+                        color: const Color(0xFF38BDF8).withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: const Color(0xFF38BDF8)),
                       ),
@@ -690,7 +690,7 @@ class _ThoughtBubbleComposerSheetState
                     return ActionChip(
                       backgroundColor: const Color(0xFF1E293B),
                       side: BorderSide(
-                        color: const Color(0xFF38BDF8).withOpacity(0.35),
+                        color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
                       ),
                       label: Text(
                         prompt,
@@ -777,13 +777,13 @@ class _ThoughtBubbleComposerSheetState
                               horizontal: 12, vertical: 8),
                           decoration: BoxDecoration(
                             color: msg.isFromPeer
-                                ? const Color(0xFF1E293B).withOpacity(0.75)
-                                : const Color(0xFF0284C7).withOpacity(0.18),
+                                ? const Color(0xFF1E293B).withValues(alpha: 0.75)
+                                : const Color(0xFF0284C7).withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: msg.isFromPeer
                                   ? Colors.white12
-                                  : const Color(0xFF38BDF8).withOpacity(0.4),
+                                  : const Color(0xFF38BDF8).withValues(alpha: 0.4),
                             ),
                           ),
                           child: Row(
@@ -910,12 +910,12 @@ class _QuestCounterModalSheet extends StatelessWidget {
             color: const Color(0xFF0F172A),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: const Color(0xFFF59E0B).withOpacity(0.55),
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.55),
               width: 1.6,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.6),
+                color: Colors.black.withValues(alpha: 0.6),
                 blurRadius: 24,
                 offset: const Offset(0, 8),
               ),
@@ -930,7 +930,7 @@ class _QuestCounterModalSheet extends StatelessWidget {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      const Color(0xFF78350F).withOpacity(0.55),
+                      const Color(0xFF78350F).withValues(alpha: 0.55),
                       const Color(0xFF1E293B),
                     ],
                   ),
@@ -945,7 +945,7 @@ class _QuestCounterModalSheet extends StatelessWidget {
                       height: 46,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF59E0B).withOpacity(0.2),
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: const Color(0xFFFACC15),
@@ -979,7 +979,7 @@ class _QuestCounterModalSheet extends StatelessWidget {
                                     horizontal: 7, vertical: 2),
                                 decoration: BoxDecoration(
                                   color:
-                                      const Color(0xFF10B981).withOpacity(0.2),
+                                      const Color(0xFF10B981).withValues(alpha: 0.2),
                                   borderRadius: BorderRadius.circular(99),
                                 ),
                                 child: Text(
@@ -999,7 +999,7 @@ class _QuestCounterModalSheet extends StatelessWidget {
                                 ? '"Welcome, Teacher $userName! Post a new learning quest to reward students with XP & custom badges!"'
                                 : '"Welcome, $userName! Showing active quests for your enrolled subjects!"',
                             style: GoogleFonts.inter(
-                              color: Colors.white.withOpacity(0.85),
+                              color: Colors.white.withValues(alpha: 0.85),
                               fontSize: 11.5,
                               fontStyle: FontStyle.italic,
                             ),
@@ -1112,7 +1112,7 @@ class _QuestCounterModalSheet extends StatelessWidget {
                           width: double.infinity,
                           padding: const EdgeInsets.all(20),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF1E293B).withOpacity(0.65),
+                            color: const Color(0xFF1E293B).withValues(alpha: 0.65),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(color: Colors.white12),
                           ),
@@ -1160,12 +1160,12 @@ class _QuestCounterModalSheet extends StatelessWidget {
                           return Container(
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF1E293B).withOpacity(0.85),
+                              color: const Color(0xFF1E293B).withValues(alpha: 0.85),
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
                                 color: isDone
-                                    ? const Color(0xFF10B981).withOpacity(0.6)
-                                    : badgeColor.withOpacity(0.38),
+                                    ? const Color(0xFF10B981).withValues(alpha: 0.6)
+                                    : badgeColor.withValues(alpha: 0.38),
                                 width: 1.3,
                               ),
                             ),
@@ -1178,7 +1178,7 @@ class _QuestCounterModalSheet extends StatelessWidget {
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 8, vertical: 3),
                                       decoration: BoxDecoration(
-                                        color: badgeColor.withOpacity(0.2),
+                                        color: badgeColor.withValues(alpha: 0.2),
                                         borderRadius: BorderRadius.circular(8),
                                         border: Border.all(color: badgeColor),
                                       ),
@@ -1197,7 +1197,7 @@ class _QuestCounterModalSheet extends StatelessWidget {
                                           horizontal: 8, vertical: 3),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFFFACC15)
-                                            .withOpacity(0.16),
+                                            .withValues(alpha: 0.16),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
@@ -1524,7 +1524,7 @@ class _PostActivitySheetState extends State<_PostActivitySheet> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: selected
-                            ? Color(p.accentColor).withOpacity(0.28)
+                            ? Color(p.accentColor).withValues(alpha: 0.28)
                             : const Color(0xFF1E293B),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
@@ -1612,11 +1612,11 @@ class _BadgeCelebrationDialog extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: color.withOpacity(0.22),
+                color: color.withValues(alpha: 0.22),
                 border: Border.all(color: color, width: 2.5),
                 boxShadow: [
                   BoxShadow(
-                    color: color.withOpacity(0.55),
+                    color: color.withValues(alpha: 0.55),
                     blurRadius: 20,
                   ),
                 ],
@@ -1696,7 +1696,7 @@ class _MyBadgesDrawerSheet extends StatelessWidget {
             color: const Color(0xFF0F172A),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: const Color(0xFF38BDF8).withOpacity(0.55),
+              color: const Color(0xFF38BDF8).withValues(alpha: 0.55),
               width: 1.6,
             ),
           ),
@@ -1790,7 +1790,7 @@ class _MyBadgesDrawerSheet extends StatelessWidget {
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: isEquipped
-                                ? color.withOpacity(0.22)
+                                ? color.withValues(alpha: 0.22)
                                 : const Color(0xFF1E293B),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
@@ -1805,7 +1805,7 @@ class _MyBadgesDrawerSheet extends StatelessWidget {
                                 height: 46,
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
-                                  color: color.withOpacity(0.2),
+                                  color: color.withValues(alpha: 0.2),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Text(
@@ -1940,7 +1940,7 @@ class _SubjectChestModalSheet extends StatelessWidget {
                       padding:
                           const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: accentColor.withOpacity(0.22),
+                        color: accentColor.withValues(alpha: 0.22),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
@@ -1980,7 +1980,7 @@ class _SubjectChestModalSheet extends StatelessWidget {
                   child: Text(
                     item.urlOrContent,
                     style: GoogleFonts.inter(
-                      color: Colors.white.withOpacity(0.92),
+                      color: Colors.white.withValues(alpha: 0.92),
                       fontSize: 13,
                       height: 1.5,
                     ),
@@ -2081,7 +2081,7 @@ class _SubjectChestModalSheet extends StatelessWidget {
                     height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: accent.withOpacity(0.2),
+                      color: accent.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: accent),
                     ),
@@ -2183,7 +2183,7 @@ class _SubjectChestModalSheet extends StatelessWidget {
                         width: double.infinity,
                         padding: const EdgeInsets.all(22),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF1E293B).withOpacity(0.65),
+                          color: const Color(0xFF1E293B).withValues(alpha: 0.65),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: Colors.white12),
                         ),
@@ -2234,8 +2234,8 @@ class _SubjectChestModalSheet extends StatelessWidget {
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
                                 color: isDone
-                                    ? const Color(0xFF10B981).withOpacity(0.65)
-                                    : accent.withOpacity(0.45),
+                                    ? const Color(0xFF10B981).withValues(alpha: 0.65)
+                                    : accent.withValues(alpha: 0.45),
                                 width: 1.3,
                               ),
                             ),
@@ -2249,7 +2249,7 @@ class _SubjectChestModalSheet extends StatelessWidget {
                                       height: 40,
                                       alignment: Alignment.center,
                                       decoration: BoxDecoration(
-                                        color: accent.withOpacity(0.18),
+                                        color: accent.withValues(alpha: 0.18),
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                       child: Text(
@@ -2281,7 +2281,7 @@ class _SubjectChestModalSheet extends StatelessWidget {
                                                           vertical: 2),
                                                   decoration: BoxDecoration(
                                                     color:
-                                                        accent.withOpacity(0.22),
+                                                        accent.withValues(alpha: 0.22),
                                                     borderRadius:
                                                         BorderRadius.circular(6),
                                                   ),
@@ -2314,7 +2314,7 @@ class _SubjectChestModalSheet extends StatelessWidget {
                                                         vertical: 2),
                                                 decoration: BoxDecoration(
                                                   color: const Color(0xFFFACC15)
-                                                      .withOpacity(0.18),
+                                                      .withValues(alpha: 0.18),
                                                   borderRadius:
                                                       BorderRadius.circular(8),
                                                 ),
@@ -2542,7 +2542,7 @@ class _LobbyHtmlReviewerStreamerDialogState
                 color: const Color(0xFF0F172A),
                 border: Border(
                   bottom: BorderSide(
-                      color: widget.accentColor.withOpacity(0.55), width: 1.5),
+                      color: widget.accentColor.withValues(alpha: 0.55), width: 1.5),
                 ),
               ),
               child: Row(
@@ -2745,7 +2745,7 @@ class _LobbyReviewerOutlineDialogState
                           child: SelectableText(
                             _outlineText,
                             style: GoogleFonts.jetBrainsMono(
-                              color: Colors.white.withOpacity(0.92),
+                              color: Colors.white.withValues(alpha: 0.92),
                               fontSize: 11.5,
                               height: 1.45,
                             ),
@@ -3917,7 +3917,7 @@ class _TeacherCornerSheet extends StatelessWidget {
             Text(
               '"Keep exploring your enrolled Reviewer Chests and testing your mastery with the PKLP, PPG, and UCSP AI Subject Mentors! Remember: consistent preparation builds confidence."',
               style: GoogleFonts.inter(
-                color: Colors.white.withOpacity(0.9),
+                color: Colors.white.withValues(alpha: 0.9),
                 fontSize: 13,
                 fontStyle: FontStyle.italic,
               ),
@@ -4346,7 +4346,7 @@ class _TeacherLinkManagerSheetState extends State<_TeacherLinkManagerSheet> {
                     height: 42,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFACC15).withOpacity(0.18),
+                      color: const Color(0xFFFACC15).withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFFACC15)),
                     ),
@@ -4413,7 +4413,7 @@ class _TeacherLinkManagerSheetState extends State<_TeacherLinkManagerSheet> {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: _activeTab == 0
-                              ? const Color(0xFF0284C7).withOpacity(0.28)
+                              ? const Color(0xFF0284C7).withValues(alpha: 0.28)
                               : const Color(0xFF1E293B),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
@@ -4444,7 +4444,7 @@ class _TeacherLinkManagerSheetState extends State<_TeacherLinkManagerSheet> {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: _activeTab == 1
-                              ? const Color(0xFFF59E0B).withOpacity(0.25)
+                              ? const Color(0xFFF59E0B).withValues(alpha: 0.25)
                               : const Color(0xFF1E293B),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
@@ -4495,9 +4495,9 @@ class _TeacherLinkManagerSheetState extends State<_TeacherLinkManagerSheet> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: const Color(0xFF1E293B).withOpacity(0.75),
+            color: const Color(0xFF1E293B).withValues(alpha: 0.75),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF38BDF8).withOpacity(0.4)),
+            border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.4)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4604,7 +4604,7 @@ class _TeacherLinkManagerSheetState extends State<_TeacherLinkManagerSheet> {
               decoration: BoxDecoration(
                 color: const Color(0xFF1E293B),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: accent.withOpacity(0.45)),
+                border: Border.all(color: accent.withValues(alpha: 0.45)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -4710,9 +4710,9 @@ class _TeacherLinkManagerSheetState extends State<_TeacherLinkManagerSheet> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: const Color(0xFF1E293B).withOpacity(0.75),
+            color: const Color(0xFF1E293B).withValues(alpha: 0.75),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFFACC15).withOpacity(0.4)),
+            border: Border.all(color: const Color(0xFFFACC15).withValues(alpha: 0.4)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4833,7 +4833,7 @@ class _TeacherLinkManagerSheetState extends State<_TeacherLinkManagerSheet> {
                   color: const Color(0xFF1E293B),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                      color: Color(act.badgeColor).withOpacity(0.45)),
+                      color: Color(act.badgeColor).withValues(alpha: 0.45)),
                 ),
                 child: Row(
                   children: [
@@ -4950,7 +4950,7 @@ class _CharacterProgressSheet extends StatelessWidget {
                     height: 52,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFACC15).withOpacity(0.18),
+                      color: const Color(0xFFFACC15).withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(16),
                       border:
                           Border.all(color: const Color(0xFFFACC15), width: 1.6),
@@ -5475,7 +5475,7 @@ class _OnlinePlayersDirectorySheetState
                     height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withOpacity(0.18),
+                      color: const Color(0xFF10B981).withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFF10B981)),
                     ),
@@ -5517,10 +5517,10 @@ class _OnlinePlayersDirectorySheetState
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF065F46).withOpacity(0.35),
+                  color: const Color(0xFF065F46).withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                      color: const Color(0xFF10B981).withOpacity(0.65)),
+                      color: const Color(0xFF10B981).withValues(alpha: 0.65)),
                 ),
                 child: Row(
                   children: [
@@ -5564,7 +5564,7 @@ class _OnlinePlayersDirectorySheetState
                         width: double.infinity,
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF1E293B).withOpacity(0.7),
+                          color: const Color(0xFF1E293B).withValues(alpha: 0.7),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: Colors.white12),
                         ),
@@ -5608,8 +5608,8 @@ class _OnlinePlayersDirectorySheetState
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
                                 color: rp.isFaculty
-                                    ? const Color(0xFFFACC15).withOpacity(0.65)
-                                    : const Color(0xFF38BDF8).withOpacity(0.45),
+                                    ? const Color(0xFFFACC15).withValues(alpha: 0.65)
+                                    : const Color(0xFF38BDF8).withValues(alpha: 0.45),
                               ),
                             ),
                             child: Row(

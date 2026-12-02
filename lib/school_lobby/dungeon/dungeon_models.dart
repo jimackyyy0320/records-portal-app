@@ -1,19 +1,21 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../spritecast_engine.dart';
 
 /// Base pixel tile dimension in world units (`16×16` classic Metroidvania tile grid).
-/// Paired with the `320×180` pixel-perfect reference viewport (`20 × 11.25` visible tiles),
-/// giving Silksong / Terraria cavern scale with crisp readability on mobile screens.
+/// Paired with the `352×198` pixel-perfect reference viewport (`22 × 12.375` visible tiles),
+/// giving Silksong / Terraria cavern scale with crisp readability & early sightlines on mobile.
 const double kDungeonTileSize = 16.0;
 
-/// Pixel-perfect reference viewport dimensions (`2d-pixel-perfect` standard 16:9).
-const double kDungeonRefWidth = 320.0;
-const double kDungeonRefHeight = 180.0;
+/// Pixel-perfect reference viewport dimensions (16:9 slightly wider sightline so players
+/// never miss NPCs, lore tablets, puzzle switches, or secret alcoves).
+const double kDungeonRefWidth = 352.0;
+const double kDungeonRefHeight = 198.0;
 
-/// All 19 architectural, traversal, hazard, and interactive dungeon tile types.
+/// All 26 architectural, traversal, puzzle, hazard, and interactive dungeon tile types.
 enum DungeonTileType {
   empty, // '.' — open walkable air
   solidStone, // '#' — auto-tiled solid cavern stone / brickwork
@@ -34,6 +36,19 @@ enum DungeonTileType {
   roomPortal, // 'P' — doorway/archway transitioning to an adjacent chamber
   wallTorch, // 'T' — flickering wall sconce casting SpriteCast stepped pixel light
   secretWall, // '?' — cracked hidden wall (looks solid until slashed 2x, revealing secrets!)
+  timedSwitch, // '!' — Timed Brass Bell that opens Timed Gates ('%') for 11 seconds!
+  timedGate, // '%' — Heavy portcullis open only while chamber's timed bell countdown is active
+  pushBlock, // '@' — Movable stone relic block pushed/slashed onto Pressure Plates ('_')
+  pressurePlate, // '_' — Recessed floor weight switch that opens Plate Gates ('&')
+  plateGate, // '&' — Heavy vault gate unlocked while a Pressure Plate is held down
+  waystone, // 'W' — Mid-chamber Waystone Lantern checkpoint for 3x expanded maps
+  ambushTrigger, // 'A' — Invisible Trial of Resolve arena trigger locking exits until waves clear
+  dartTrapRight, // '>' — Wall dart / rifle-slit turret shooting right periodically
+  dartTrapLeft, // '<' — Wall dart / rifle-slit turret shooting left periodically
+  pendulumAnchor, // 'V' — Ceiling anchor for swinging iron pendulum blade
+  fallingStalactite, // 'Y' — Loose ceiling stalactite / masonry falling when player passes beneath
+  retractableSpikes, // 'R' — Cycling brass floor spike grate (Safe -> Warn -> Impale)
+  flameVent, // 'E' — Cycling floor flame / poison gas vent column
 }
 
 extension DungeonTileTypeX on DungeonTileType {
@@ -43,6 +58,8 @@ extension DungeonTileTypeX on DungeonTileType {
       this == DungeonTileType.mossyStone ||
       this == DungeonTileType.crumbleBlock ||
       this == DungeonTileType.lockedGate ||
+      this == DungeonTileType.timedGate ||
+      this == DungeonTileType.plateGate ||
       this == DungeonTileType.secretWall;
 
   /// Returns `true` if this tile is a semi-solid one-way platform.
@@ -63,6 +80,7 @@ extension DungeonTileTypeX on DungeonTileType {
       this == DungeonTileType.breakableCrate ||
       this == DungeonTileType.crystalVein ||
       this == DungeonTileType.switchPedestal ||
+      this == DungeonTileType.timedSwitch ||
       this == DungeonTileType.secretWall ||
       this == DungeonTileType.pogoLantern;
 
@@ -72,7 +90,9 @@ extension DungeonTileTypeX on DungeonTileType {
       this == DungeonTileType.campfireBench ||
       this == DungeonTileType.pogoLantern ||
       this == DungeonTileType.crystalVein ||
-      this == DungeonTileType.loreTablet;
+      this == DungeonTileType.loreTablet ||
+      this == DungeonTileType.waystone ||
+      this == DungeonTileType.timedSwitch;
 }
 
 /// Parses an ASCII map character into a [DungeonTileType].
@@ -114,6 +134,32 @@ DungeonTileType dungeonTileFromChar(String ch) {
       return DungeonTileType.wallTorch;
     case '?':
       return DungeonTileType.secretWall;
+    case '!':
+      return DungeonTileType.timedSwitch;
+    case '%':
+      return DungeonTileType.timedGate;
+    case '@':
+      return DungeonTileType.pushBlock;
+    case '_':
+      return DungeonTileType.pressurePlate;
+    case '&':
+      return DungeonTileType.plateGate;
+    case 'W':
+      return DungeonTileType.waystone;
+    case 'A':
+      return DungeonTileType.ambushTrigger;
+    case '>':
+      return DungeonTileType.dartTrapRight;
+    case '<':
+      return DungeonTileType.dartTrapLeft;
+    case 'V':
+      return DungeonTileType.pendulumAnchor;
+    case 'Y':
+      return DungeonTileType.fallingStalactite;
+    case 'R':
+      return DungeonTileType.retractableSpikes;
+    case 'E':
+      return DungeonTileType.flameVent;
     default:
       return DungeonTileType.empty;
   }
@@ -321,6 +367,230 @@ class DungeonEnemySpawnSpec {
   });
 }
 
+/// Moving wooden/clockwork platform traversing horizontally or vertically across a chamber.
+class DungeonMovingPlatformSpec {
+  final String id;
+  final double startCol;
+  final double startRow;
+  final double endCol;
+  final double endRow;
+  final int widthTiles;
+  final double speedPxPerSec;
+
+  const DungeonMovingPlatformSpec({
+    required this.id,
+    required this.startCol,
+    required this.startRow,
+    required this.endCol,
+    required this.endRow,
+    this.widthTiles = 3,
+    this.speedPxPerSec = 36.0,
+  });
+}
+
+/// Live runtime position/velocity of a moving platform.
+class DungeonMovingPlatformState {
+  final DungeonMovingPlatformSpec spec;
+  double x;
+  double y;
+  double vx = 0.0;
+  double vy = 0.0;
+  double phase = 0.0; // 0..1 forward, 1..2 reverse
+
+  DungeonMovingPlatformState(this.spec)
+      : x = spec.startCol * kDungeonTileSize,
+        y = spec.startRow * kDungeonTileSize;
+
+  double get width => spec.widthTiles * kDungeonTileSize;
+  double get height => 6.0;
+  Rect get rect => Rect.fromLTWH(x, y, width, height);
+}
+
+/// Live runtime state of a movable carved relic block (`@`) that activates pressure plates (`_`).
+class DungeonPushBlockState {
+  final String id;
+  double x;
+  double y;
+  double vx = 0.0;
+  double vy = 0.0;
+  final double width;
+  final double height;
+
+  DungeonPushBlockState({
+    required this.id,
+    required this.x,
+    required this.y,
+    this.width = 14.0,
+    this.height = 14.0,
+  });
+
+  Rect get rect => Rect.fromLTWH(x, y, width, height);
+  double get centerX => x + width * 0.5;
+  double get bottom => y + height;
+}
+
+/// Wave definition for a Lock-In "Trial of Resolve" Ambush Arena inside a chamber.
+/// Era-specific non-moving midground scenery props baked into the static chamber cache.
+enum DungeonWorldPropKind {
+  // Act I — Pre-1565 Coastal Barangay
+  palmTree,
+  mangroveRoots,
+  balangayHull,
+  woodenTotem,
+  mossyBoulder,
+  // Act II — Spanish Intramuros Siege
+  brokenCannon,
+  cannonballStack,
+  colonialBanner,
+  ironStreetLamp,
+  printingPress,
+  // Act III — Barasoain & Malolos Republic
+  churchPew,
+  brassCandelabra,
+  brokenColumn,
+  stainedGlassArch,
+  scrollLectern,
+  // Act IV — Commonwealth Art-Deco Sky-Bridges
+  decoPillar,
+  clockworkGear,
+  telegraphPole,
+  brassStanchion,
+  // Act V — WWII Corregidor Malinta Bunkers
+  destroyedArtillery,
+  sandbagNest,
+  ammoCratePile,
+  radioMast,
+  barbedWirePost,
+  // Act VI — Martial Law Obsidian Vault
+  concreteBarricade,
+  cctvMast,
+  newspaperStack,
+  steelDrum,
+  // Act VII — 1987 Sovereign Golden Altar
+  marbleObelisk,
+  goldenBrazier,
+  flowerArch,
+  sunBanner,
+}
+
+/// Static placement descriptor for a non-moving environmental scenery prop.
+class DungeonWorldPropSpec {
+  final DungeonWorldPropKind kind;
+  final int col;
+  final int row; // Standing floor tile row (bottom rests at `(row + 1) * 16`)
+  final bool flipX;
+  final bool behindPlayer;
+  final double scale;
+
+  const DungeonWorldPropSpec({
+    required this.kind,
+    required this.col,
+    required this.row,
+    this.flipX = false,
+    this.behindPlayer = true,
+    this.scale = 1.0,
+  });
+}
+
+/// Live runtime state for an environmental dungeon trap (`>`, `<`, `V`, `Y`, `R`, `E`).
+class DungeonTrapState {
+  final String id;
+  final DungeonTileType kind;
+  final int col;
+  final int row;
+  double timer;
+  double phaseOffset;
+  bool triggered;
+  bool fallen;
+  double fallingY;
+  double fallingVy;
+  double shakeTimer;
+  double respawnTimer;
+
+  DungeonTrapState({
+    required this.id,
+    required this.kind,
+    required this.col,
+    required this.row,
+    this.timer = 0.0,
+    this.phaseOffset = 0.0,
+    this.triggered = false,
+    this.fallen = false,
+    double? initialY,
+    this.fallingVy = 0.0,
+    this.shakeTimer = 0.0,
+    this.respawnTimer = 0.0,
+  }) : fallingY = initialY ?? row * kDungeonTileSize;
+
+  double get anchorX => (col + 0.5) * kDungeonTileSize;
+  double get anchorY => row * kDungeonTileSize;
+
+  /// Cycle fraction (`0..3.75s`) for retractable floor spikes (`R`):
+  /// `0.0..2.0` safe, `2.0..2.55` warning telegraph, `2.55..3.75` extended spikes!
+  double get _spikeCycle => (timer + phaseOffset) % 3.75;
+  bool get isSpikeWarning =>
+      kind == DungeonTileType.retractableSpikes &&
+      _spikeCycle >= 2.0 &&
+      _spikeCycle < 2.55;
+  bool get isSpikeExtended =>
+      kind == DungeonTileType.retractableSpikes && _spikeCycle >= 2.55;
+
+  /// Cycle fraction (`0..4.15s`) for flame/poison vents (`E`):
+  /// `0.0..2.2` dormant, `2.2..2.8` hiss warning, `2.8..4.15` erupting column!
+  double get _ventCycle => (timer + phaseOffset) % 4.15;
+  bool get isVentWarning =>
+      kind == DungeonTileType.flameVent &&
+      _ventCycle >= 2.2 &&
+      _ventCycle < 2.8;
+  bool get isVentErupting =>
+      kind == DungeonTileType.flameVent && _ventCycle >= 2.8;
+
+  /// Pendulum blade center in world pixels (harmonic arc `46px` chain length).
+  Offset pendulumBladeCenter(double worldTimeSec) {
+    const chainLen = 46.0;
+    final theta = math.sin(worldTimeSec * 2.15 + phaseOffset) * 1.05;
+    return Offset(
+      anchorX + math.sin(theta) * chainLen,
+      anchorY + math.cos(theta) * chainLen,
+    );
+  }
+
+  /// Active damaging hitbox (or `null` when currently safe/telegraphing/shattered).
+  Rect? activeHazardRect(double worldTimeSec) {
+    switch (kind) {
+      case DungeonTileType.pendulumAnchor:
+        final c = pendulumBladeCenter(worldTimeSec);
+        return Rect.fromCenter(center: c, width: 14.0, height: 12.0);
+      case DungeonTileType.fallingStalactite:
+        if (!triggered || fallen || shakeTimer > 0.0) return null;
+        return Rect.fromLTWH(col * kDungeonTileSize + 3.0, fallingY, 10.0, 14.0);
+      case DungeonTileType.retractableSpikes:
+        if (!isSpikeExtended) return null;
+        return Rect.fromLTWH(
+          col * kDungeonTileSize + 2.0,
+          row * kDungeonTileSize + 4.0,
+          12.0,
+          12.0,
+        );
+      case DungeonTileType.flameVent:
+        if (!isVentErupting) return null;
+        return Rect.fromLTWH(
+          col * kDungeonTileSize + 2.0,
+          (row - 2) * kDungeonTileSize + 4.0,
+          12.0,
+          44.0,
+        );
+      default:
+        return null;
+    }
+  }
+}
+
+class DungeonAmbushWaveSpec {
+  final List<DungeonEnemySpawnSpec> spawns;
+  const DungeonAmbushWaveSpec({required this.spawns});
+}
+
 /// Static blueprint for one interconnected Metroidvania dungeon chamber.
 class DungeonChamberSpec {
   final String id;
@@ -337,6 +607,12 @@ class DungeonChamberSpec {
   final int bossSpawnRow;
   final List<String> loreTabletIds;
   final List<String> chestRewardIds;
+  final Map<String, String> loreTabletsByTile; // 'col_row' -> loreId
+  final Map<String, String> chestRewardsByTile; // 'col_row' -> rewardId
+  final List<DungeonMovingPlatformSpec> movingPlatforms;
+  final List<DungeonAmbushWaveSpec> ambushWaves;
+  final List<DungeonWorldPropSpec> worldProps;
+  final String? entryStorySceneId;
   final bool isDarkCavern;
   final bool isBossArena;
   final bool isBenchSanctuary;
@@ -358,12 +634,32 @@ class DungeonChamberSpec {
     this.bossSpawnRow = 0,
     this.loreTabletIds = const <String>[],
     this.chestRewardIds = const <String>[],
+    this.loreTabletsByTile = const <String, String>{},
+    this.chestRewardsByTile = const <String, String>{},
+    this.movingPlatforms = const <DungeonMovingPlatformSpec>[],
+    this.ambushWaves = const <DungeonAmbushWaveSpec>[],
+    this.worldProps = const <DungeonWorldPropSpec>[],
+    this.entryStorySceneId,
     this.isDarkCavern = false,
     this.isBossArena = false,
     this.isBenchSanctuary = false,
     this.minimapCol = 0,
     this.minimapRow = 0,
   });
+
+  /// Resolves the specific lore tablet ID at `(col, row)`, falling back to `loreTabletIds.first`.
+  String? loreIdAt(int col, int row) {
+    final mapped = loreTabletsByTile['${col}_$row'];
+    if (mapped != null) return mapped;
+    return loreTabletIds.isNotEmpty ? loreTabletIds.first : null;
+  }
+
+  /// Resolves the specific chest reward ID at `(col, row)`, falling back to `chestRewardIds.first`.
+  String? chestRewardIdAt(int col, int row) {
+    final mapped = chestRewardsByTile['${col}_$row'];
+    if (mapped != null) return mapped;
+    return chestRewardIds.isNotEmpty ? chestRewardIds.first : null;
+  }
 
   int get rows => asciiGrid.length;
   int get cols => asciiGrid.isEmpty ? 0 : asciiGrid.first.length;
@@ -452,21 +748,44 @@ class DungeonLootDrop {
 }
 
 /// Mutable runtime tile overlay layer for the currently loaded chamber
-/// (tracks collapsed crumble blocks, opened gates, broken secret walls & crates).
+/// (tracks collapsed crumble blocks, opened gates, timed/plate puzzles, push blocks,
+/// moving platforms, ambush arenas, broken secret walls & crates, and auto-tile cache).
 class DungeonChamberRuntime {
   final DungeonChamberSpec spec;
   final Map<String, CrumbleTileState> crumbleBlocks = <String, CrumbleTileState>{};
   final Map<String, BreakableTileState> breakables = <String, BreakableTileState>{};
   final List<DungeonLootDrop> lootDrops = <DungeonLootDrop>[];
+  final List<DungeonMovingPlatformState> movingPlatforms =
+      <DungeonMovingPlatformState>[];
+  final List<DungeonPushBlockState> pushBlocks = <DungeonPushBlockState>[];
+  final List<DungeonTrapState> traps = <DungeonTrapState>[];
+  final Set<String> activatedWaystones = <String>{};
+
   bool roomGateUnlocked;
   bool bossDefeatedInRoom;
+  double timedGateTimer = 0.0;
+  double timedGateMaxDuration = 11.0;
+  bool plateGateUnlocked = false;
+  bool ambushActive = false;
+  bool ambushCleared;
+  int ambushWaveIndex = 0;
+  int terrainCacheVersion = 0;
+
+  late Uint8List _autoTileMasks;
 
   DungeonChamberRuntime(
     this.spec, {
     Set<String> alreadyBrokenKeys = const <String>{},
     this.roomGateUnlocked = false,
     this.bossDefeatedInRoom = false,
+    this.ambushCleared = false,
   }) {
+    for (final mp in spec.movingPlatforms) {
+      movingPlatforms.add(DungeonMovingPlatformState(mp));
+    }
+
+    var pushSeq = 0;
+    var trapSeq = 0;
     for (var r = 0; r < spec.rows; r++) {
       for (var c = 0; c < spec.cols; c++) {
         final t = spec.tileAt(c, r);
@@ -505,21 +824,98 @@ class DungeonChamberRuntime {
             hp: 1,
             brokenOrTriggered: roomGateUnlocked,
           );
+        } else if (t == DungeonTileType.timedSwitch) {
+          breakables[key] = BreakableTileState(
+            col: c,
+            row: r,
+            kind: t,
+            hp: 1,
+            brokenOrTriggered: false,
+          );
+        } else if (t == DungeonTileType.pushBlock) {
+          pushBlocks.add(
+            DungeonPushBlockState(
+              id: 'pb_${spec.id}_${pushSeq++}',
+              x: c * kDungeonTileSize + 1.0,
+              y: (r + 1) * kDungeonTileSize - 14.0,
+            ),
+          );
+        } else if (t == DungeonTileType.dartTrapRight ||
+            t == DungeonTileType.dartTrapLeft ||
+            t == DungeonTileType.pendulumAnchor ||
+            t == DungeonTileType.fallingStalactite ||
+            t == DungeonTileType.retractableSpikes ||
+            t == DungeonTileType.flameVent) {
+          traps.add(
+            DungeonTrapState(
+              id: 'trap_${spec.id}_${trapSeq++}',
+              kind: t,
+              col: c,
+              row: r,
+              phaseOffset: ((c * 0.43 + r * 0.27) % 2.4),
+            ),
+          );
         }
+      }
+    }
+    _autoTileMasks = Uint8List(math.max(1, spec.rows * spec.cols));
+    rebuildAutoTileMasks();
+  }
+
+  bool get isTimedGateOpen => timedGateTimer > 0.0;
+
+  /// Precomputes 4-bit cardinal neighbor masks so 3x expanded chambers (`216x32`)
+  /// render at locked 60 FPS without 4x repeated tile lookups per tile per frame.
+  void rebuildAutoTileMasks() {
+    terrainCacheVersion++;
+    final rows = spec.rows;
+    final cols = spec.cols;
+    if (rows <= 0 || cols <= 0) return;
+    if (_autoTileMasks.length != rows * cols) {
+      _autoTileMasks = Uint8List(rows * cols);
+    }
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var mask = 0;
+        if (_isConnectorTile(c, r - 1)) mask |= 1;
+        if (_isConnectorTile(c + 1, r)) mask |= 2;
+        if (_isConnectorTile(c, r + 1)) mask |= 4;
+        if (_isConnectorTile(c - 1, r)) mask |= 8;
+        _autoTileMasks[r * cols + c] = mask;
       }
     }
   }
 
+  bool _isConnectorTile(int col, int row) {
+    final t = effectiveTileAt(col, row);
+    return t == DungeonTileType.solidStone ||
+        t == DungeonTileType.mossyStone ||
+        t == DungeonTileType.secretWall;
+  }
+
+  int autoTileMaskAt(int col, int row) {
+    if (row < 0 || row >= spec.rows || col < 0 || col >= spec.cols) return 15;
+    return _autoTileMasks[row * spec.cols + col];
+  }
+
   /// Resolves the live effective [DungeonTileType] at `(col, row)`, accounting
-  /// for collapsed crumble blocks, unlocked gates, and broken secret walls/crates.
+  /// for collapsed crumble blocks, unlocked/timed/plate gates, push blocks, and broken walls/crates.
   DungeonTileType effectiveTileAt(int col, int row) {
     final base = spec.tileAt(col, row);
     final key = '${col}_$row';
+    if (base == DungeonTileType.pushBlock) {
+      // Dynamic push blocks are simulated in `pushBlocks`, so their spawn tile is air
+      return DungeonTileType.empty;
+    }
     if (base == DungeonTileType.crumbleBlock) {
       final st = crumbleBlocks[key];
       if (st != null && st.collapsed) return DungeonTileType.empty;
     } else if (base == DungeonTileType.lockedGate) {
       if (roomGateUnlocked) return DungeonTileType.empty;
+    } else if (base == DungeonTileType.timedGate) {
+      if (isTimedGateOpen) return DungeonTileType.empty;
+    } else if (base == DungeonTileType.plateGate) {
+      if (plateGateUnlocked) return DungeonTileType.empty;
     } else if (base == DungeonTileType.secretWall ||
         base == DungeonTileType.breakableCrate ||
         base == DungeonTileType.crystalVein) {
@@ -698,13 +1094,219 @@ const List<DungeonSilkSkillSpec> kDungeonSilkSkills = <DungeonSilkSkillSpec>[
     silkCost: 55,
     cooldownSec: 2.2,
     damageMultiplier: 4.2,
-    unlockAct: 5,
+    unlockAct: 6,
     fxColor: Color(0xFFFEE761),
   ),
 ];
 
 DungeonSilkSkillSpec silkSkillSpecFor(DungeonSilkSkillId id) {
   return kDungeonSilkSkills.firstWhere((s) => s.id == id);
+}
+
+/// Purchasable Filipino historical weapon equipped at Sanctuary Benches.
+class DungeonWeaponSpec {
+  final String id;
+  final String name;
+  final String shortLabel;
+  final String description;
+  final int shardCost;
+  final double damageMultiplier;
+  final double cooldownMultiplier;
+  final double reachMultiplier;
+  final double staggerMultiplier;
+  final double knockbackMultiplier;
+  final double silkGainMultiplier;
+  final bool isRangedBow;
+  final bool triggersQuakeOnFinisher;
+  final Color accentColor;
+  final String? slashSheetOverride;
+
+  const DungeonWeaponSpec({
+    required this.id,
+    required this.name,
+    required this.shortLabel,
+    required this.description,
+    required this.shardCost,
+    this.damageMultiplier = 1.0,
+    this.cooldownMultiplier = 1.0,
+    this.reachMultiplier = 1.0,
+    this.staggerMultiplier = 1.0,
+    this.knockbackMultiplier = 1.0,
+    this.silkGainMultiplier = 1.0,
+    this.isRangedBow = false,
+    this.triggersQuakeOnFinisher = false,
+    required this.accentColor,
+    this.slashSheetOverride,
+  });
+}
+
+const List<DungeonWeaponSpec> kDungeonWeaponCatalog = <DungeonWeaponSpec>[
+  DungeonWeaponSpec(
+    id: 'kris_needle',
+    name: 'Kris-Needle',
+    shortLabel: 'KRIS',
+    description: 'Balanced sovereign blade with crisp 3-hit combos & Combo 3 Blade Wave.',
+    shardCost: 0,
+    accentColor: Color(0xFF2CE8F5),
+  ),
+  DungeonWeaponSpec(
+    id: 'balisong_daggers',
+    name: 'Balisong Twin Daggers',
+    shortLabel: 'BALISONG',
+    description: 'Ultra-fast twin blades (-32% cooldown, +35% Civic Silk gain, shorter reach).',
+    shardCost: 90,
+    damageMultiplier: 0.78,
+    cooldownMultiplier: 0.68,
+    reachMultiplier: 0.84,
+    staggerMultiplier: 0.85,
+    knockbackMultiplier: 0.72,
+    silkGainMultiplier: 1.35,
+    accentColor: Color(0xFFFF0044),
+    slashSheetOverride: 'double_slash',
+  ),
+  DungeonWeaponSpec(
+    id: 'sibat_spear',
+    name: 'Sibat War Spear',
+    shortLabel: 'SIBAT',
+    description: 'Extended piercing war spear (+55% reach, +10% damage, safe anti-shield spacing).',
+    shardCost: 130,
+    damageMultiplier: 1.10,
+    cooldownMultiplier: 1.12,
+    reachMultiplier: 1.55,
+    staggerMultiplier: 1.15,
+    knockbackMultiplier: 1.18,
+    accentColor: Color(0xFFFEAE34),
+    slashSheetOverride: 'thrust',
+  ),
+  DungeonWeaponSpec(
+    id: 'yantok_arnis',
+    name: 'Yantok Arnis Staves',
+    shortLabel: 'ARNIS',
+    description: 'Rapid hardwood twin staves (+50% Boss Stagger break & wide projectile deflects).',
+    shardCost: 150,
+    damageMultiplier: 0.95,
+    cooldownMultiplier: 0.84,
+    reachMultiplier: 1.05,
+    staggerMultiplier: 1.50,
+    knockbackMultiplier: 1.32,
+    silkGainMultiplier: 1.12,
+    accentColor: Color(0xFF63C74D),
+    slashSheetOverride: 'spin_slash',
+  ),
+  DungeonWeaponSpec(
+    id: 'kampilan_greatsword',
+    name: 'Kampilan Greatsword',
+    shortLabel: 'KAMPILAN',
+    description: 'Massive heavy cleaver (+48% damage, +45% stagger, ground-quake Combo 3 finisher).',
+    shardCost: 175,
+    damageMultiplier: 1.48,
+    cooldownMultiplier: 1.35,
+    reachMultiplier: 1.35,
+    staggerMultiplier: 1.45,
+    knockbackMultiplier: 1.55,
+    triggersQuakeOnFinisher: true,
+    accentColor: Color(0xFFF77622),
+    slashSheetOverride: 'heavy_cleave',
+  ),
+  DungeonWeaponSpec(
+    id: 'pana_war_bow',
+    name: 'Pana Recurve War Bow',
+    shortLabel: 'WAR BOW',
+    description: 'Fires fast piercing war arrows across rooms plus a crisp close-range pommel slash.',
+    shardCost: 210,
+    damageMultiplier: 1.05,
+    cooldownMultiplier: 1.08,
+    reachMultiplier: 1.0,
+    staggerMultiplier: 0.95,
+    knockbackMultiplier: 0.90,
+    isRangedBow: true,
+    accentColor: Color(0xFFFEE761),
+  ),
+];
+
+DungeonWeaponSpec weaponSpecById(String id) {
+  for (final w in kDungeonWeaponCatalog) {
+    if (w.id == id) return w;
+  }
+  return kDungeonWeaponCatalog.first;
+}
+
+/// Progressive character mobility & combat skills unlocked automatically as Hero Level rises!
+enum DungeonCharacterSkillId {
+  doubleJump, // Level 2
+  jumpDash, // Level 3
+  hookAttack, // Level 4
+  jumpMeteorLanding, // Level 5
+}
+
+class DungeonCharacterSkillSpec {
+  final DungeonCharacterSkillId id;
+  final String name;
+  final int unlockLevel;
+  final String controlsHint;
+  final String description;
+  final Color badgeColor;
+
+  const DungeonCharacterSkillSpec({
+    required this.id,
+    required this.name,
+    required this.unlockLevel,
+    required this.controlsHint,
+    required this.description,
+    required this.badgeColor,
+  });
+}
+
+const List<DungeonCharacterSkillSpec> kDungeonCharacterSkills =
+    <DungeonCharacterSkillSpec>[
+  DungeonCharacterSkillSpec(
+    id: DungeonCharacterSkillId.doubleJump,
+    name: 'Double Jump',
+    unlockLevel: 2,
+    controlsHint: 'JUMP mid-air',
+    description: 'Channel a crisp second wind-leap in mid-air to reach high ledges & dodge traps.',
+    badgeColor: Color(0xFF2CE8F5),
+  ),
+  DungeonCharacterSkillSpec(
+    id: DungeonCharacterSkillId.jumpDash,
+    name: 'Jump Dash',
+    unlockLevel: 3,
+    controlsHint: 'DASH mid-air',
+    description: 'Unlocks full Mid-Air Silk Dash to cross wide chasms & evade aerial ambushes.',
+    badgeColor: Color(0xFFFEAE34),
+  ),
+  DungeonCharacterSkillSpec(
+    id: DungeonCharacterSkillId.hookAttack,
+    name: 'Hook Attack',
+    unlockLevel: 4,
+    controlsHint: 'HOOK near enemy',
+    description: 'Latch onto nearby enemies with Silk Thread, zipping straight into a 1.4× Hook Strike!',
+    badgeColor: Color(0xFFE43B44),
+  ),
+  DungeonCharacterSkillSpec(
+    id: DungeonCharacterSkillId.jumpMeteorLanding,
+    name: 'Jump Meteor Landing',
+    unlockLevel: 5,
+    controlsHint: 'DOWN + DASH mid-air',
+    description: 'Dive vertically into a blazing Meteor Slam that erupts on impact for 1.8× AoE damage!',
+    badgeColor: Color(0xFFF77622),
+  ),
+];
+
+DungeonCharacterSkillSpec characterSkillSpecFor(DungeonCharacterSkillId id) {
+  for (final s in kDungeonCharacterSkills) {
+    if (s.id == id) return s;
+  }
+  return kDungeonCharacterSkills.first;
+}
+
+/// Story Mode Hero XP required to advance from [level] to `level + 1`.
+int heroXpRequiredForNextLevel(int level) {
+  if (level <= 1) return 90;
+  if (level == 2) return 150;
+  if (level == 3) return 220;
+  if (level == 4) return 300;
+  return 360 + (level - 5) * 60;
 }
 
 /// Hollow Knight / Silksong-style Charm / Talisman equipped at Bahay-Pulungan Benches.
@@ -891,12 +1493,16 @@ class DungeonPlayerPhysicsState {
   bool airDashAvailable;
   bool doubleJumpAvailable;
 
-  // Grapple silk-needle hook state
+  // Grapple silk-needle hook & progressive character skill state
   bool grappleActive;
   double grappleTargetX;
   double grappleTargetY;
   double grappleTimer;
   double grappleCooldownTimer;
+  bool hookAttackActive;
+  String? hookAttackTargetId;
+  bool meteorDiveActive;
+  double meteorDiveStartY;
 
   // Combat / survivability stats
   int resolveHp; // Current Resolve Masks (e.g. 6..10)
@@ -907,11 +1513,14 @@ class DungeonPlayerPhysicsState {
   double knockbackLockTimer;
   double pogoBounceTimer;
 
-  // Game-feel visual squash/stretch, run phase, and dash ghosts
+  // Game-feel visual squash/stretch, pickup pop, hard landing, footsteps & dash ghosts
   double squashX;
   double squashY;
   double runAnimTime;
   double idleTime;
+  double pickupPopTimer;
+  double hardLandingTimer;
+  double footstepDustAccum;
   final List<DashAfterimage> afterimages = <DashAfterimage>[];
 
   // Last safe non-hazard ground position for spike respawn recovery
@@ -948,6 +1557,10 @@ class DungeonPlayerPhysicsState {
     this.grappleTargetY = 0.0,
     this.grappleTimer = 0.0,
     this.grappleCooldownTimer = 0.0,
+    this.hookAttackActive = false,
+    this.hookAttackTargetId,
+    this.meteorDiveActive = false,
+    this.meteorDiveStartY = 0.0,
     this.resolveHp = 6,
     this.maxResolveHp = 6,
     this.civicSilk = 50.0,
@@ -959,6 +1572,9 @@ class DungeonPlayerPhysicsState {
     this.squashY = 1.0,
     this.runAnimTime = 0.0,
     this.idleTime = 0.0,
+    this.pickupPopTimer = 0.0,
+    this.hardLandingTimer = 0.0,
+    this.footstepDustAccum = 0.0,
   })  : lastSafeGroundX = x,
         lastSafeGroundY = y;
 
@@ -999,6 +1615,20 @@ class DungeonProgressSave {
   final Set<String> defeatedBossIds;
   final Set<String> completedMissionIds;
   final Set<String> rescuedNpcIds;
+  // v3.0 Anti-exploit, puzzle, lore & story persistence fields:
+  final Set<String> completedMasteryTrialIds;
+  final Set<String> clearedBreakableKeys;
+  final Set<String> clearedEnemySpawnKeys;
+  final Set<String> completedStoryBeatIds;
+  final Set<String> discoveredLoreIds;
+  final Set<String> clearedAmbushChamberIds;
+  final Set<String> counterBreakXpClaimedBossIds;
+  final Map<int, int> actMissionKills;
+  // v4.0 Progressive Hero Level (unlocks Double Jump, Jump Dash, Hook Attack, Meteor Landing) & Weapon Armory:
+  final int heroLevel;
+  final int heroXp;
+  final Set<String> unlockedWeaponIds;
+  final String equippedWeaponId;
   final String checkpointChamberId;
   final int checkpointCol;
   final int checkpointRow;
@@ -1024,13 +1654,85 @@ class DungeonProgressSave {
     this.defeatedBossIds = const <String>{},
     this.completedMissionIds = const <String>{},
     this.rescuedNpcIds = const <String>{},
+    this.completedMasteryTrialIds = const <String>{},
+    this.clearedBreakableKeys = const <String>{},
+    this.clearedEnemySpawnKeys = const <String>{},
+    this.completedStoryBeatIds = const <String>{},
+    this.discoveredLoreIds = const <String>{},
+    this.clearedAmbushChamberIds = const <String>{},
+    this.counterBreakXpClaimedBossIds = const <String>{},
+    this.actMissionKills = const <int, int>{},
+    this.heroLevel = 1,
+    this.heroXp = 0,
+    this.unlockedWeaponIds = const <String>{'kris_needle'},
+    this.equippedWeaponId = 'kris_needle',
     this.checkpointChamberId = 'act1_c1_shore',
     this.checkpointCol = 4,
-    this.checkpointRow = 17,
+    this.checkpointRow = 25,
     this.elixirCount = 1,
   });
 
   bool hasCharmEquipped(String charmId) => equippedCharmIds.contains(charmId);
+
+  DungeonWeaponSpec get equippedWeapon => weaponSpecById(equippedWeaponId);
+
+  bool hasCharacterSkill(DungeonCharacterSkillId id) =>
+      heroLevel >= characterSkillSpecFor(id).unlockLevel;
+
+  int get xpToNextHeroLevel => heroXpRequiredForNextLevel(heroLevel);
+
+  /// Awards Story Mode Hero XP, automatically advancing [heroLevel] and reporting
+  /// any newly unlocked progressive Character Skills!
+  ({
+    DungeonProgressSave progress,
+    bool leveledUp,
+    List<DungeonCharacterSkillSpec> newlyUnlockedSkills,
+  }) grantHeroXp(int amount) {
+    if (amount <= 0) {
+      return (
+        progress: this,
+        leveledUp: false,
+        newlyUnlockedSkills: const <DungeonCharacterSkillSpec>[],
+      );
+    }
+    var lvl = heroLevel.clamp(1, 30);
+    var xp = heroXp + amount;
+    final unlocked = <DungeonCharacterSkillSpec>[];
+    while (lvl < 30 && xp >= heroXpRequiredForNextLevel(lvl)) {
+      xp -= heroXpRequiredForNextLevel(lvl);
+      lvl++;
+      for (final sk in kDungeonCharacterSkills) {
+        if (sk.unlockLevel == lvl) {
+          unlocked.add(sk);
+        }
+      }
+    }
+    return (
+      progress: copyWith(heroLevel: lvl, heroXp: xp),
+      leveledUp: lvl > heroLevel,
+      newlyUnlockedSkills: unlocked,
+    );
+  }
+
+  /// Permanently removes 20% of the player's consumable commodities (Archipelago Shards
+  /// & Resolve Elixirs) upon death, while keeping bought weapons, seals, charms & skills safe.
+  ({
+    DungeonProgressSave progress,
+    int lostShards,
+    int lostElixirs,
+  }) applyDeathCommodityPenalty() {
+    final lostShards =
+        archipelagoShards > 0 ? (archipelagoShards * 0.20).ceil() : 0;
+    final lostElixirs = elixirCount > 0 ? (elixirCount * 0.20).ceil() : 0;
+    return (
+      progress: copyWith(
+        archipelagoShards: math.max(0, archipelagoShards - lostShards),
+        elixirCount: math.max(0, elixirCount - lostElixirs),
+      ),
+      lostShards: lostShards,
+      lostElixirs: lostElixirs,
+    );
+  }
 
   int get usedCharmNotches {
     var total = 0;
@@ -1050,6 +1752,12 @@ class DungeonProgressSave {
 
   double get effectiveMaxSilk => (100 + bonusMaxSilk).toDouble();
 
+  bool get isFreshStarterSnapshot =>
+      checkpointChamberId == 'act1_c1_shore' &&
+      discoveredChamberIds.length <= 1 &&
+      defeatedBossIds.isEmpty &&
+      openedChestIds.isEmpty;
+
   DungeonProgressSave copyWith({
     int? archipelagoShards,
     DungeonBladeTier? bladeTier,
@@ -1067,6 +1775,18 @@ class DungeonProgressSave {
     Set<String>? defeatedBossIds,
     Set<String>? completedMissionIds,
     Set<String>? rescuedNpcIds,
+    Set<String>? completedMasteryTrialIds,
+    Set<String>? clearedBreakableKeys,
+    Set<String>? clearedEnemySpawnKeys,
+    Set<String>? completedStoryBeatIds,
+    Set<String>? discoveredLoreIds,
+    Set<String>? clearedAmbushChamberIds,
+    Set<String>? counterBreakXpClaimedBossIds,
+    Map<int, int>? actMissionKills,
+    int? heroLevel,
+    int? heroXp,
+    Set<String>? unlockedWeaponIds,
+    String? equippedWeaponId,
     String? checkpointChamberId,
     int? checkpointCol,
     int? checkpointRow,
@@ -1090,6 +1810,23 @@ class DungeonProgressSave {
       defeatedBossIds: defeatedBossIds ?? this.defeatedBossIds,
       completedMissionIds: completedMissionIds ?? this.completedMissionIds,
       rescuedNpcIds: rescuedNpcIds ?? this.rescuedNpcIds,
+      completedMasteryTrialIds:
+          completedMasteryTrialIds ?? this.completedMasteryTrialIds,
+      clearedBreakableKeys: clearedBreakableKeys ?? this.clearedBreakableKeys,
+      clearedEnemySpawnKeys:
+          clearedEnemySpawnKeys ?? this.clearedEnemySpawnKeys,
+      completedStoryBeatIds:
+          completedStoryBeatIds ?? this.completedStoryBeatIds,
+      discoveredLoreIds: discoveredLoreIds ?? this.discoveredLoreIds,
+      clearedAmbushChamberIds:
+          clearedAmbushChamberIds ?? this.clearedAmbushChamberIds,
+      counterBreakXpClaimedBossIds:
+          counterBreakXpClaimedBossIds ?? this.counterBreakXpClaimedBossIds,
+      actMissionKills: actMissionKills ?? this.actMissionKills,
+      heroLevel: heroLevel ?? this.heroLevel,
+      heroXp: heroXp ?? this.heroXp,
+      unlockedWeaponIds: unlockedWeaponIds ?? this.unlockedWeaponIds,
+      equippedWeaponId: equippedWeaponId ?? this.equippedWeaponId,
       checkpointChamberId: checkpointChamberId ?? this.checkpointChamberId,
       checkpointCol: checkpointCol ?? this.checkpointCol,
       checkpointRow: checkpointRow ?? this.checkpointRow,
@@ -1098,27 +1835,51 @@ class DungeonProgressSave {
   }
 
   /// Union-merges two saves safely across devices without losing unlocked skills,
-  /// forged blade tiers, charms, discovered map rooms, or defeated bosses.
-  DungeonProgressSave mergeWith(DungeonProgressSave other) {
+  /// forged blade tiers, charms, discovered map rooms, story beats, or defeated bosses.
+  /// When [preferOtherSnapshot] is true (or `this` is a fresh starter install while [other]
+  /// has progressed), restores [other]'s checkpoint, active skill, and equipped charms!
+  DungeonProgressSave mergeWith(
+    DungeonProgressSave other, {
+    bool preferOtherSnapshot = false,
+  }) {
     final mergedTier = bladeTier.index >= other.bladeTier.index
         ? bladeTier
         : other.bladeTier;
+    final useOtherSnap = preferOtherSnapshot ||
+        (isFreshStarterSnapshot && !other.isFreshStarterSnapshot);
+
+    final mergedKills = Map<int, int>.from(actMissionKills);
+    other.actMissionKills.forEach((actNum, count) {
+      mergedKills[actNum] = math.max(mergedKills[actNum] ?? 0, count);
+    });
+
+    final mergedUnlockedSkills = <DungeonSilkSkillId>{
+      ...unlockedSkills,
+      ...other.unlockedSkills,
+    };
+    final chosenActiveSkill = useOtherSnap ? other.activeSkill : activeSkill;
+
     return DungeonProgressSave(
-      archipelagoShards: math.max(archipelagoShards, other.archipelagoShards),
+      // Authoritative snapshot wins consumable commodities (prevents shard/elixir duplication & 20% death-penalty bypass!)
+      archipelagoShards:
+          useOtherSnap ? other.archipelagoShards : archipelagoShards,
       bladeTier: mergedTier,
       bonusMaxResolveMasks:
           math.max(bonusMaxResolveMasks, other.bonusMaxResolveMasks),
       bonusMaxSilk: math.max(bonusMaxSilk, other.bonusMaxSilk),
       maxCharmNotches: math.max(maxCharmNotches, other.maxCharmNotches),
       unlockedCharmIds: <String>{...unlockedCharmIds, ...other.unlockedCharmIds},
-      equippedCharmIds: equippedCharmIds.isNotEmpty
-          ? equippedCharmIds
-          : other.equippedCharmIds,
-      unlockedSkills: <DungeonSilkSkillId>{
-        ...unlockedSkills,
-        ...other.unlockedSkills,
-      },
-      activeSkill: activeSkill,
+      equippedCharmIds: useOtherSnap
+          ? (other.equippedCharmIds.isNotEmpty
+              ? other.equippedCharmIds
+              : equippedCharmIds)
+          : (equippedCharmIds.isNotEmpty
+              ? equippedCharmIds
+              : other.equippedCharmIds),
+      unlockedSkills: mergedUnlockedSkills,
+      activeSkill: mergedUnlockedSkills.contains(chosenActiveSkill)
+          ? chosenActiveSkill
+          : DungeonSilkSkillId.sanduguanThread,
       discoveredChamberIds: <String>{
         ...discoveredChamberIds,
         ...other.discoveredChamberIds,
@@ -1135,10 +1896,53 @@ class DungeonProgressSave {
         ...other.completedMissionIds,
       },
       rescuedNpcIds: <String>{...rescuedNpcIds, ...other.rescuedNpcIds},
-      checkpointChamberId: checkpointChamberId,
-      checkpointCol: checkpointCol,
-      checkpointRow: checkpointRow,
-      elixirCount: math.max(elixirCount, other.elixirCount),
+      completedMasteryTrialIds: <String>{
+        ...completedMasteryTrialIds,
+        ...other.completedMasteryTrialIds,
+      },
+      clearedBreakableKeys: <String>{
+        ...clearedBreakableKeys,
+        ...other.clearedBreakableKeys,
+      },
+      clearedEnemySpawnKeys: <String>{
+        ...clearedEnemySpawnKeys,
+        ...other.clearedEnemySpawnKeys,
+      },
+      completedStoryBeatIds: <String>{
+        ...completedStoryBeatIds,
+        ...other.completedStoryBeatIds,
+      },
+      discoveredLoreIds: <String>{
+        ...discoveredLoreIds,
+        ...other.discoveredLoreIds,
+      },
+      clearedAmbushChamberIds: <String>{
+        ...clearedAmbushChamberIds,
+        ...other.clearedAmbushChamberIds,
+      },
+      counterBreakXpClaimedBossIds: <String>{
+        ...counterBreakXpClaimedBossIds,
+        ...other.counterBreakXpClaimedBossIds,
+      },
+      actMissionKills: mergedKills,
+      heroLevel: math.max(heroLevel, other.heroLevel),
+      heroXp: heroLevel > other.heroLevel
+          ? heroXp
+          : (other.heroLevel > heroLevel
+              ? other.heroXp
+              : math.max(heroXp, other.heroXp)),
+      unlockedWeaponIds: <String>{
+        'kris_needle',
+        ...unlockedWeaponIds,
+        ...other.unlockedWeaponIds,
+      },
+      equippedWeaponId: useOtherSnap ? other.equippedWeaponId : equippedWeaponId,
+      checkpointChamberId:
+          useOtherSnap ? other.checkpointChamberId : checkpointChamberId,
+      checkpointCol: useOtherSnap ? other.checkpointCol : checkpointCol,
+      checkpointRow: useOtherSnap ? other.checkpointRow : checkpointRow,
+      elixirCount:
+          (useOtherSnap ? other.elixirCount : elixirCount).clamp(0, 5),
     );
   }
 
@@ -1159,6 +1963,19 @@ class DungeonProgressSave {
         'defeatedBossIds': defeatedBossIds.toList(),
         'completedMissionIds': completedMissionIds.toList(),
         'rescuedNpcIds': rescuedNpcIds.toList(),
+        'completedMasteryTrialIds': completedMasteryTrialIds.toList(),
+        'clearedBreakableKeys': clearedBreakableKeys.toList(),
+        'clearedEnemySpawnKeys': clearedEnemySpawnKeys.toList(),
+        'completedStoryBeatIds': completedStoryBeatIds.toList(),
+        'discoveredLoreIds': discoveredLoreIds.toList(),
+        'clearedAmbushChamberIds': clearedAmbushChamberIds.toList(),
+        'counterBreakXpClaimedBossIds': counterBreakXpClaimedBossIds.toList(),
+        'actMissionKills':
+            actMissionKills.map((k, v) => MapEntry(k.toString(), v)),
+        'heroLevel': heroLevel,
+        'heroXp': heroXp,
+        'unlockedWeaponIds': unlockedWeaponIds.toList(),
+        'equippedWeaponId': equippedWeaponId,
         'checkpointChamberId': checkpointChamberId,
         'checkpointCol': checkpointCol,
         'checkpointRow': checkpointRow,
@@ -1185,6 +2002,18 @@ class DungeonProgressSave {
       (e) => e.name == rawActive,
       orElse: () => DungeonSilkSkillId.sanduguanThread,
     );
+
+    final parsedKills = <int, int>{};
+    final rawKills = json['actMissionKills'];
+    if (rawKills is Map) {
+      rawKills.forEach((k, v) {
+        final actN = int.tryParse(k.toString());
+        if (actN != null && v is num) {
+          parsedKills[actN] = v.toInt().clamp(0, 999);
+        }
+      });
+    }
+
     return DungeonProgressSave(
       archipelagoShards:
           ((json['archipelagoShards'] as num?)?.toInt() ?? 0).clamp(0, 99999),
@@ -1233,11 +2062,48 @@ class DungeonProgressSave {
               ?.map((e) => e.toString())
               .toSet() ??
           const <String>{},
+      completedMasteryTrialIds: (json['completedMasteryTrialIds'] as List?)
+              ?.map((e) => e.toString())
+              .toSet() ??
+          const <String>{},
+      clearedBreakableKeys: (json['clearedBreakableKeys'] as List?)
+              ?.map((e) => e.toString())
+              .toSet() ??
+          const <String>{},
+      clearedEnemySpawnKeys: (json['clearedEnemySpawnKeys'] as List?)
+              ?.map((e) => e.toString())
+              .toSet() ??
+          const <String>{},
+      completedStoryBeatIds: (json['completedStoryBeatIds'] as List?)
+              ?.map((e) => e.toString())
+              .toSet() ??
+          const <String>{},
+      discoveredLoreIds: (json['discoveredLoreIds'] as List?)
+              ?.map((e) => e.toString())
+              .toSet() ??
+          const <String>{},
+      clearedAmbushChamberIds: (json['clearedAmbushChamberIds'] as List?)
+              ?.map((e) => e.toString())
+              .toSet() ??
+          const <String>{},
+      counterBreakXpClaimedBossIds:
+          (json['counterBreakXpClaimedBossIds'] as List?)
+                  ?.map((e) => e.toString())
+                  .toSet() ??
+              const <String>{},
+      actMissionKills: parsedKills,
+      heroLevel: ((json['heroLevel'] as num?)?.toInt() ?? 1).clamp(1, 30),
+      heroXp: ((json['heroXp'] as num?)?.toInt() ?? 0).clamp(0, 99999),
+      unlockedWeaponIds: <String>{
+        'kris_needle',
+        ...?((json['unlockedWeaponIds'] as List?)?.map((e) => e.toString())),
+      },
+      equippedWeaponId: json['equippedWeaponId']?.toString() ?? 'kris_needle',
       checkpointChamberId:
           json['checkpointChamberId']?.toString() ?? 'act1_c1_shore',
       checkpointCol: (json['checkpointCol'] as num?)?.toInt() ?? 4,
-      checkpointRow: (json['checkpointRow'] as num?)?.toInt() ?? 14,
-      elixirCount: ((json['elixirCount'] as num?)?.toInt() ?? 1).clamp(0, 9),
+      checkpointRow: (json['checkpointRow'] as num?)?.toInt() ?? 25,
+      elixirCount: ((json['elixirCount'] as num?)?.toInt() ?? 1).clamp(0, 5),
     );
   }
 

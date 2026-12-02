@@ -53,10 +53,12 @@ class AccountSaveSyncService {
   static const String kAvatarOnboardedPrefix = 'mis_lobby_onboarded_v2_';
   static const String kDungeonSettingsPrefix = 'mis_dungeon_settings_v2_';
   static const String kAccountRevisionPrefix = 'mis_account_save_rev_';
+  static const String kAccountDirtyPrefix = 'mis_account_save_dirty_';
 
-  final StreamController<String> _accountDeletedController =
+  StreamController<String>? _accountDeletedController =
       StreamController<String>.broadcast();
   final Set<String> _hydratedUserIds = <String>{};
+  final Map<String, int> _localEditEpoch = <String, int>{};
   UserSession? _lastKnownSession;
   Future<bool>? _activePushFuture;
 
@@ -64,18 +66,64 @@ class AccountSaveSyncService {
   CloudAccountLoadCallback? debugLoadOverride;
   CloudAccountSaveCallback? debugSaveOverride;
 
+  StreamController<String> _ensureDeletedController() {
+    if (_accountDeletedController == null ||
+        _accountDeletedController!.isClosed) {
+      _accountDeletedController = StreamController<String>.broadcast();
+    }
+    return _accountDeletedController!;
+  }
+
+  void _emitAccountDeleted(String cleanId) {
+    final ctrl = _accountDeletedController;
+    if (ctrl != null && !ctrl.isClosed) {
+      ctrl.add(cleanId);
+    }
+  }
+
   /// Fires with `userId` whenever Google Sheets confirms the account was deleted.
-  Stream<String> get accountDeletedStream => _accountDeletedController.stream;
+  Stream<String> get accountDeletedStream => _ensureDeletedController().stream;
 
   bool isHydratedForUser(String userId) =>
       _hydratedUserIds.contains(userId.trim());
 
+  /// Marks [userId] as having unsynced local edits so an app-resume cloud pull
+  /// (`hydrateFromGoogleSheets`) never clobbers offline changes with a same-revision
+  /// cloud snapshot before those local edits have been pushed.
+  Future<void> markLocalDirty(String userId) async {
+    final cleanId = userId.trim();
+    if (cleanId.isEmpty || cleanId == 'guest') return;
+    _localEditEpoch[cleanId] = (_localEditEpoch[cleanId] ?? 0) + 1;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('$kAccountDirtyPrefix$cleanId', true);
+    } catch (_) {}
+  }
+
+  Future<bool> hasUnsyncedLocalEdits(String userId) async {
+    final cleanId = userId.trim();
+    if (cleanId.isEmpty || cleanId == 'guest') return false;
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('$kAccountDirtyPrefix$cleanId') ?? false;
+  }
+
+  /// Closes the broadcast deletion stream controller cleanly (recreated lazily if reused).
+  Future<void> dispose() async {
+    final ctrl = _accountDeletedController;
+    _accountDeletedController = null;
+    if (ctrl != null && !ctrl.isClosed) {
+      await ctrl.close();
+    }
+  }
+
   void resetForTesting() {
     _hydratedUserIds.clear();
+    _localEditEpoch.clear();
     _lastKnownSession = null;
     _activePushFuture = null;
     debugLoadOverride = null;
     debugSaveOverride = null;
+    _ensureDeletedController();
   }
 
   /// Hydrates & union-merges the student's permanent save from Google Sheets (`Account Progress`),
@@ -105,7 +153,7 @@ class AccountSaveSyncService {
     if (cloudRes.accountDeleted) {
       await wipeAllLocalAccountData(cleanId);
       await SessionService.instance.clearSession();
-      _accountDeletedController.add(cleanId);
+      _emitAccountDeleted(cleanId);
       return (ok: false, accountDeleted: true);
     }
 
@@ -116,6 +164,8 @@ class AccountSaveSyncService {
 
     final prefs = await SharedPreferences.getInstance();
     final localRev = prefs.getInt('$kAccountRevisionPrefix$cleanId') ?? 0;
+    final hadUnsyncedLocal =
+        prefs.getBool('$kAccountDirtyPrefix$cleanId') ?? false;
 
     // 2. Cloud row exists -> non-destructively union-merge ALL 4 domains into local storage!
     if (cloudRes.dataJson != null && cloudRes.dataJson!.trim().isNotEmpty) {
@@ -132,6 +182,9 @@ class AccountSaveSyncService {
         }
       } catch (_) {}
       _hydratedUserIds.add(cleanId);
+      if (hadUnsyncedLocal && seedIfEmpty) {
+        unawaited(pushUnifiedAccountSave(userId: cleanId, session: session));
+      }
       return (ok: true, accountDeleted: false);
     }
 
@@ -162,7 +215,14 @@ class AccountSaveSyncService {
     final cleanId = userId.trim();
     final prefs = await SharedPreferences.getInstance();
     final localRev = prefs.getInt('$kAccountRevisionPrefix$cleanId') ?? 0;
-    final cloudWinsTie = cloudRevision >= localRev;
+    final hasUnsyncedLocal =
+        prefs.getBool('$kAccountDirtyPrefix$cleanId') ?? false;
+    // Offline edits keep `localRev == cloudRevision` until pushed; only let cloud win
+    // a revision tie when there are NO pending unsynced local edits!
+    final cloudWinsTie = hasUnsyncedLocal
+        ? (cloudRevision > localRev)
+        : (cloudRevision >= localRev);
+    final preferLocalSnapshot = hasUnsyncedLocal && !cloudWinsTie;
 
     // A. Load local Lobby & Campaign saves
     StudentLobbyProgress localLobby = const StudentLobbyProgress();
@@ -191,6 +251,7 @@ class AccountSaveSyncService {
       localCampaign: localCampaign,
       cloudPayload: mergePayload,
       cloudWinsTie: cloudWinsTie,
+      preferLocalSnapshot: preferLocalSnapshot,
     );
 
     await prefs.setString(
@@ -302,6 +363,7 @@ class AccountSaveSyncService {
     }
 
     final prefs = await SharedPreferences.getInstance();
+    final startEditEpoch = _localEditEpoch[cleanId] ?? 0;
     final nextRev = (prefs.getInt('$kAccountRevisionPrefix$cleanId') ?? 0) + 1;
 
     StudentLobbyProgress lobbyProg = const StudentLobbyProgress();
@@ -363,7 +425,7 @@ class AccountSaveSyncService {
     if (res.accountDeleted) {
       await wipeAllLocalAccountData(cleanId);
       await SessionService.instance.clearSession();
-      _accountDeletedController.add(cleanId);
+      _emitAccountDeleted(cleanId);
       return false;
     }
 
@@ -372,13 +434,22 @@ class AccountSaveSyncService {
         '$kAccountRevisionPrefix$cleanId',
         math.max(nextRev, res.revision),
       );
+      if ((_localEditEpoch[cleanId] ?? 0) == startEditEpoch) {
+        await prefs.setBool('$kAccountDirtyPrefix$cleanId', false);
+      }
       return true;
     }
+    // Preserve dirty flag whenever a cloud push fails offline so resume won't clobber edits!
+    await prefs.setBool('$kAccountDirtyPrefix$cleanId', true);
     return false;
   }
 
   /// Schedules a background flush of the active account save without blocking UI interaction.
   void scheduleActiveAccountSync() {
+    final knownId = _lastKnownSession?.id.trim() ?? '';
+    if (knownId.isNotEmpty && knownId != 'guest') {
+      unawaited(markLocalDirty(knownId));
+    }
     unawaited(flushActiveAccountSave());
   }
 
@@ -396,6 +467,7 @@ class AccountSaveSyncService {
     final cleanId = userId.trim();
     if (cleanId.isEmpty) return;
     _hydratedUserIds.remove(cleanId);
+    _localEditEpoch.remove(cleanId);
     if (_lastKnownSession?.id.trim() == cleanId) {
       _lastKnownSession = null;
     }
@@ -408,6 +480,7 @@ class AccountSaveSyncService {
     await prefs.remove('$kAvatarOnboardedPrefix$cleanId');
     await prefs.remove('$kDungeonSettingsPrefix$cleanId');
     await prefs.remove('$kAccountRevisionPrefix$cleanId');
+    await prefs.remove('$kAccountDirtyPrefix$cleanId');
 
     await LobbyDataService.instance.clearInMemoryUserProgressIfMatching(cleanId);
     try {

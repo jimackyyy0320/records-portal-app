@@ -567,6 +567,14 @@ class LobbySportsMatchService extends ChangeNotifier {
   LobbySportsMatchService._() {
     LobbySportsLanService.instance.onLanPacketReceived =
         handleIncomingSportsPacket;
+    LobbySportsLanService.instance.onHostConnectionLost = (_) {
+      final active = localActiveMatch;
+      if (active != null &&
+          !isLocalHost &&
+          active.connectionMode == SportsConnectionMode.localWifiLan) {
+        leaveCurrentMatch();
+      }
+    };
   }
   static final LobbySportsMatchService instance = LobbySportsMatchService._();
 
@@ -599,6 +607,9 @@ class LobbySportsMatchService extends ChangeNotifier {
 
   /// Hook wired by `LobbyPresenceService` to broadcast compact Online MQTT sports packets.
   void Function(Map<String, dynamic> payload)? onBroadcastSportsPacket;
+
+  /// Hook wired by `LobbyPresenceService` to subscribe/unsubscribe the dedicated Sports MQTT topic.
+  VoidCallback? onMatchMembershipChanged;
 
   /// Optional callback when a match finishes (casual celebration only — strictly 0 XP!).
   void Function(SportsCourtMatchState finishedMatch, bool localWon)?
@@ -773,6 +784,7 @@ class LobbySportsMatchService extends ChangeNotifier {
     }
 
     _broadcastMatchState(match);
+    onMatchMembershipChanged?.call();
     notifyListeners();
     return match;
   }
@@ -862,6 +874,7 @@ class LobbySportsMatchService extends ChangeNotifier {
     _courtMatches[mode.sport] = provisional;
     _localMatchSport = mode.sport;
     _preferredConnectionMode = SportsConnectionMode.localWifiLan;
+    onMatchMembershipChanged?.call();
     notifyListeners();
     return true;
   }
@@ -1143,6 +1156,7 @@ class LobbySportsMatchService extends ChangeNotifier {
         LobbySportsLanService.instance.stopLanSession();
       }
     }
+    onMatchMembershipChanged?.call();
     notifyListeners();
   }
 

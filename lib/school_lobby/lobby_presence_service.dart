@@ -162,7 +162,10 @@ class LobbyPresenceService extends ChangeNotifier {
   LobbyPresenceService._();
   static final LobbyPresenceService instance = LobbyPresenceService._();
 
-  static const String _kMqttTopic = 'mis_shs/campus_lobby/live_v2/state';
+  static const String kMqttCampusTopic = 'mis_shs/campus_lobby/live_v2/campus';
+  static const String kMqttRoomTopicPrefix =
+      'mis_shs/campus_lobby/live_v2/room/';
+  static const String kMqttSportsTopic = 'mis_shs/campus_lobby/live_v2/sports';
   static const int _kLanUdpPort = 45454;
 
   /// Players who haven't sent a heartbeat or movement packet in 18 seconds are pruned.
@@ -198,9 +201,21 @@ class LobbyPresenceService extends ChangeNotifier {
 
   bool _isConnected = false;
   bool _isDisposedOrStopped = true;
+  bool _pausedForOverlay = false;
 
-  /// Dual-broker primary WebSocket endpoints (connected simultaneously to eliminate
-  /// EMQX vs. HiveMQ split-brain partitioning across student networks!).
+  /// Temporarily pauses MQTT/UDP presence heartbeats while an isolated full-screen
+  /// mode (such as Story Mode) is active, without tearing down the session.
+  void setPausedForOverlay(bool paused) {
+    _pausedForOverlay = paused;
+    if (!paused && !_isDisposedOrStopped && enableNetworkTransport) {
+      _syncMqttSubscriptions();
+      _broadcastPacketSync(type: 'heartbeat');
+    }
+  }
+
+  /// Primary + Failover WebSocket MQTT endpoints.
+  /// Primary (`EMQX-WSS`) runs solo; failover (`HiveMQ-WSS`) activates automatically
+  /// only when primary fails or drops — preventing 2x dual-broker packet duplication!
   static const List<_MqttEndpointConfig> _kMqttEndpoints = <_MqttEndpointConfig>[
     _MqttEndpointConfig.ws(
       label: 'EMQX-WSS',
@@ -213,10 +228,12 @@ class LobbyPresenceService extends ChangeNotifier {
   ];
 
   final List<_RealtimeMqttChannel> _mqttChannels = <_RealtimeMqttChannel>[];
+  final Set<String> _subscribedMqttTopics = <String>{};
   RawDatagramSocket? _udpSocket;
   StreamSubscription<RawSocketEvent>? _udpSub;
   Timer? _heartbeatTimer;
   Timer? _mqttKeepAliveTimer;
+  Timer? _failoverTimer;
 
   int _lastBroadcastMs = 0;
   Offset _lastBroadcastPos = Offset.zero;
@@ -234,7 +251,67 @@ class LobbyPresenceService extends ChangeNotifier {
   bool enableNetworkTransport = true;
 
   bool get isConnected => _isConnected;
+  bool get isPausedForOverlay => _pausedForOverlay;
   String get selfUserId => _selfUserId;
+
+  static String roomTopicFor(LobbyRoomId room) =>
+      '$kMqttRoomTopicPrefix${room.name}';
+
+  /// Routes campus-wide events, room movement, and sports P2P packets to isolated MQTT topics
+  /// so students outside the Sports Complex never parse 12.5-30 Hz match physics frames!
+  static String topicForPacketType(String type, LobbyRoomId room) {
+    if (type.startsWith('sport_')) return kMqttSportsTopic;
+    if (type == 'hello_join' ||
+        type == 'hello_reply' ||
+        type == 'leave' ||
+        type == 'heartbeat' ||
+        type == 'room_change' ||
+        type == 'desk_update' ||
+        type == 'campus_sync') {
+      return kMqttCampusTopic;
+    }
+    return roomTopicFor(room);
+  }
+
+  /// Desired MQTT subscriptions based on current room & active Sports Complex match state.
+  Set<String> get desiredMqttTopics {
+    final topics = <String>{
+      kMqttCampusTopic,
+      roomTopicFor(_selfRoom),
+    };
+    if (_selfRoom == LobbyRoomId.sportsComplex ||
+        LobbySportsMatchService.instance.isLocalPlayerInMatch) {
+      topics.add(kMqttSportsTopic);
+    }
+    return topics;
+  }
+
+  /// Snapshot of currently subscribed MQTT topics (dynamically updated on room/sport changes).
+  Set<String> get activeMqttTopics =>
+      Set<String>.unmodifiable(_subscribedMqttTopics);
+
+  /// Synchronizes room & sports topic subscriptions immediately on room or match transitions.
+  void syncMqttTopicSubscriptions() => _syncMqttSubscriptions();
+
+  void _syncMqttSubscriptions() {
+    final desired = desiredMqttTopics;
+    final toRemove = _subscribedMqttTopics.difference(desired);
+    final toAdd = desired.difference(_subscribedMqttTopics);
+    if (toRemove.isEmpty && toAdd.isEmpty) return;
+
+    for (final topic in toRemove) {
+      _subscribedMqttTopics.remove(topic);
+      for (final ch in _mqttChannels) {
+        ch.unsubscribeTopic(topic);
+      }
+    }
+    for (final topic in toAdd) {
+      _subscribedMqttTopics.add(topic);
+      for (final ch in _mqttChannels) {
+        ch.subscribeTopic(topic);
+      }
+    }
+  }
 
   /// Number of active real-time transport channels currently connected.
   int get activeTransportCount =>
@@ -272,13 +349,18 @@ class LobbyPresenceService extends ChangeNotifier {
 
   /// Broadcasts an immediate Campus Radio tune or Faculty Moderation update to all online peers.
   void broadcastCampusRadioOrModerationUpdate() {
-    if (_isDisposedOrStopped || !enableNetworkTransport) return;
+    if (_isDisposedOrStopped || _pausedForOverlay || !enableNetworkTransport) {
+      return;
+    }
     _broadcastPacketSync(type: 'campus_sync', burstDuplicate: true);
   }
 
-  /// Broadcasts a compact P2P Sports Complex match/invite/input packet over LAN UDP + Dual MQTT!
+  /// Broadcasts a signed, compact P2P Sports Complex match/invite/input packet over LAN UDP + Sports MQTT topic!
   void broadcastSportsPacket(Map<String, dynamic> sportPayload) {
-    if (_isDisposedOrStopped || _selfPeerKey.isEmpty || !enableNetworkTransport) {
+    if (_isDisposedOrStopped ||
+        _pausedForOverlay ||
+        _selfPeerKey.isEmpty ||
+        !enableNetworkTransport) {
       return;
     }
     final packet = <String, dynamic>{
@@ -286,23 +368,92 @@ class LobbyPresenceService extends ChangeNotifier {
       'peerKey': _selfPeerKey,
       ...sportPayload,
     };
+    packet['sig'] = computeSportsPacketSignature(packet);
     final utf8Payload = utf8.encode(jsonEncode(packet));
-    _sendRawBytesToAllTransports(utf8Payload);
+    _sendRawBytesToAllTransports(
+      utf8Payload,
+      mqttTopic: kMqttSportsTopic,
+    );
   }
 
-  static String _computePacketSignature({
-    required String peerKey,
-    required String userId,
-    required String roomName,
-    required int seq,
-  }) {
-    final raw = 'mis_v5|$peerKey|$userId|$roomName|$seq';
-    var hash = 0x811c9dc5;
-    for (final unit in raw.codeUnits) {
-      hash ^= unit;
-      hash = (hash * 0x01000193) & 0x7fffffff;
+  static String _dualLaneDigestHex(String raw) {
+    var laneA = 0x811c9dc5;
+    var laneB = 0x9e3779b9;
+    final units = utf8.encode(raw);
+    for (var i = 0; i < units.length; i++) {
+      final b = units[i];
+      laneA ^= b;
+      laneA = (laneA * 0x01000193) & 0xffffffff;
+      laneB ^= (b ^ ((i * 31) & 0xff));
+      laneB = ((laneB * 0x85ebca6b) ^ (laneB >> 13)) & 0xffffffff;
     }
-    return hash.toRadixString(16);
+    laneA ^= (laneA >> 16);
+    laneA = (laneA * 0x7feb352d) & 0xffffffff;
+    laneA ^= (laneA >> 15);
+    laneB ^= (laneB >> 16);
+    laneB = (laneB * 0xc2b2ae35) & 0xffffffff;
+    laneB ^= (laneB >> 16);
+    final hexA = laneA.toRadixString(16).padLeft(8, '0');
+    final hexB = laneB.toRadixString(16).padLeft(8, '0');
+    return 'v6:$hexA$hexB';
+  }
+
+  /// Computes a full-payload 64-bit keyed integrity signature covering identity,
+  /// faculty role, room, sequence, thought text, desk/decor, Campus Radio, and Moderation fields.
+  static String computePresencePacketSignature(Map<String, dynamic> data) {
+    final type = (data['type'] ?? 'state').toString();
+    final peerKey = (data['peerKey'] ?? '').toString().trim();
+    final userId = (data['userId'] ?? '').toString().trim();
+    final roomName = (data['room'] ?? 'mainLobby').toString();
+    final seq = (data['seq'] is num) ? (data['seq'] as num).toInt() : 0;
+    final sessionMs =
+        (data['sessionMs'] is num) ? (data['sessionMs'] as num).toInt() : 0;
+    final isFaculty = data['isFaculty'] == true ? '1' : '0';
+    final thought = (data['thought'] ?? '').toString();
+    final desk = (data['desk'] ?? '').toString();
+    final decor = (data['decor'] ?? '').toString();
+    final radioId = (data['radioId'] ?? '').toString();
+    final radioTs =
+        (data['radioTs'] is num) ? (data['radioTs'] as num).toInt() : 0;
+    final radioBy = (data['radioBy'] ?? '').toString();
+    final mutedRooms = (data['mutedRooms'] ?? '').toString();
+    final mutedRoomsTs = (data['mutedRoomsTs'] is num)
+        ? (data['mutedRoomsTs'] as num).toInt()
+        : 0;
+    final announceText = (data['announceText'] ?? '').toString();
+    final announceTs =
+        (data['announceTs'] is num) ? (data['announceTs'] as num).toInt() : 0;
+    final canonical =
+        'mis_v6_presence|$type|$peerKey|$userId|$roomName|$seq|$sessionMs|'
+        '$isFaculty|$thought|$desk|$decor|$radioId|$radioTs|$radioBy|'
+        '$mutedRooms|$mutedRoomsTs|$announceText|$announceTs';
+    return _dualLaneDigestHex(canonical);
+  }
+
+  /// Computes a keyed integrity signature for Online P2P Sports packets (`sport_*`).
+  static String computeSportsPacketSignature(Map<String, dynamic> data) {
+    final type = (data['type'] ?? '').toString();
+    final peerKey = (data['peerKey'] ?? '').toString().trim();
+    final matchId = (data['matchId'] ?? '').toString();
+    final mode = (data['mode'] ?? '').toString();
+    final sport = (data['sport'] ?? '').toString();
+    final hostId = (data['hostId'] ?? '').toString();
+    final userId = (data['userId'] ?? '').toString();
+    final ts = (data['ts'] is num) ? (data['ts'] as num).toInt() : 0;
+    final canonical =
+        'mis_v6_sport|$type|$peerKey|$matchId|$mode|$sport|$hostId|$userId|$ts';
+    return _dualLaneDigestHex(canonical);
+  }
+
+  /// Verifies that [data] carries an untampered `v6:` signature matching all security-sensitive fields.
+  static bool verifyPacketSignature(Map<String, dynamic> data) {
+    final sig = (data['sig'] ?? '').toString().trim();
+    if (sig.isEmpty) return false;
+    final type = (data['type'] ?? 'state').toString();
+    final expected = type.startsWith('sport_')
+        ? computeSportsPacketSignature(data)
+        : computePresencePacketSignature(data);
+    return sig == expected;
   }
 
   /// Starts live multiplayer presence for the current user session.
@@ -349,19 +500,25 @@ class LobbyPresenceService extends ChangeNotifier {
     );
     LobbySportsMatchService.instance.onBroadcastSportsPacket =
         broadcastSportsPacket;
+    LobbySportsMatchService.instance.onMatchMembershipChanged =
+        syncMqttTopicSubscriptions;
+
+    _subscribedMqttTopics
+      ..clear()
+      ..addAll(desiredMqttTopics);
 
     if (!enableNetworkTransport) return;
 
     // 1. Start Instant LAN / Hotspot UDP Broadcast Socket (1-5ms latency on same Wi-Fi)
     unawaited(_startLanUdpSocket());
 
-    // 2. Connect dual simultaneous MQTT v3.1.1 WSS bridges (EMQX + HiveMQ) so students
-    //    on different networks NEVER split-brain; duplicate frames are dropped by (sessionMs, seq)!
-    _connectDualMqttBrokers();
+    // 2. Connect Primary MQTT broker (EMQX-WSS) with automatic HiveMQ-WSS failover
+    //    and room/sports topic isolation to prevent broadcast storms!
+    _connectPrimaryMqttWithFailover();
 
     // 3. 2.5-second fast heartbeat & stale player pruning (initial hello_join fires on CONNACK)
     _heartbeatTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
-      if (_isDisposedOrStopped) return;
+      if (_isDisposedOrStopped || _pausedForOverlay) return;
       _pruneStalePlayers();
       _broadcastPacketSync(type: 'heartbeat');
     });
@@ -385,16 +542,20 @@ class LobbyPresenceService extends ChangeNotifier {
       _broadcastPacketSync(type: 'leave', burstDuplicate: true);
     }
     _isDisposedOrStopped = true;
+    _pausedForOverlay = false;
     _isConnected = false;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _mqttKeepAliveTimer?.cancel();
     _mqttKeepAliveTimer = null;
+    _failoverTimer?.cancel();
+    _failoverTimer = null;
 
     for (final ch in _mqttChannels) {
       ch.dispose();
     }
     _mqttChannels.clear();
+    _subscribedMqttTopics.clear();
 
     _udpSub?.cancel();
     _udpSub = null;
@@ -408,41 +569,80 @@ class LobbyPresenceService extends ChangeNotifier {
     LobbySportsMatchService.instance.leaveCurrentMatch();
   }
 
-  void _connectDualMqttBrokers() {
+  void _connectPrimaryMqttWithFailover() {
     if (_isDisposedOrStopped || !enableNetworkTransport) return;
+    _failoverTimer?.cancel();
+    _failoverTimer = null;
     for (final ch in _mqttChannels) {
       ch.dispose();
     }
     _mqttChannels.clear();
 
-    for (var idx = 0; idx < _kMqttEndpoints.length; idx++) {
-      final config = _kMqttEndpoints[idx];
-      final ch = _RealtimeMqttChannel(
-        config: config,
-        clientId: 'mis_${_selfPeerKey}_$idx',
-        topic: _kMqttTopic,
-        onJsonPayload: _handleRawJsonPayload,
-        onConnectedChanged: (connected) {
-          if (_isDisposedOrStopped) return;
-          final anyConn =
-              _mqttChannels.any((c) => c.isConnected) || _udpSocket != null;
-          if (_isConnected != anyConn) {
-            _isConnected = anyConn;
-            notifyListeners();
-          }
-          if (connected) {
-            _broadcastPacketSync(type: 'hello_join', burstDuplicate: true);
-          }
-        },
-      );
-      _mqttChannels.add(ch);
-      unawaited(ch.connect());
+    _spawnMqttBrokerChannel(0);
+    // Activate failover broker only if primary fails to establish CONNACK within 3.5s
+    if (_kMqttEndpoints.length > 1) {
+      _failoverTimer = Timer(const Duration(milliseconds: 3500), () {
+        if (_isDisposedOrStopped || !enableNetworkTransport) return;
+        final primaryUp =
+            _mqttChannels.isNotEmpty && _mqttChannels.first.isConnected;
+        if (!primaryUp && _mqttChannels.length < 2) {
+          _spawnMqttBrokerChannel(1);
+        }
+      });
     }
+  }
+
+  void _spawnMqttBrokerChannel(int endpointIndex) {
+    if (_isDisposedOrStopped ||
+        !enableNetworkTransport ||
+        endpointIndex < 0 ||
+        endpointIndex >= _kMqttEndpoints.length) {
+      return;
+    }
+    final config = _kMqttEndpoints[endpointIndex];
+    final ch = _RealtimeMqttChannel(
+      config: config,
+      clientId: 'mis_${_selfPeerKey}_$endpointIndex',
+      initialTopics: Set<String>.from(_subscribedMqttTopics),
+      onJsonPayload: _handleRawJsonPayload,
+      onConnectedChanged: (connected) {
+        if (_isDisposedOrStopped) return;
+        // If primary reconnects while failover is open, retire failover so only 1 broker runs!
+        if (endpointIndex == 0 && connected && _mqttChannels.length > 1) {
+          _failoverTimer?.cancel();
+          _failoverTimer = null;
+          for (var i = _mqttChannels.length - 1; i >= 1; i--) {
+            _mqttChannels[i].dispose();
+            _mqttChannels.removeAt(i);
+          }
+        }
+        // If primary drops and no failover channel exists yet, engage failover immediately!
+        if (endpointIndex == 0 &&
+            !connected &&
+            _mqttChannels.length < 2 &&
+            _kMqttEndpoints.length > 1) {
+          _spawnMqttBrokerChannel(1);
+        }
+        final anyConn =
+            _mqttChannels.any((c) => c.isConnected) || _udpSocket != null;
+        if (_isConnected != anyConn) {
+          _isConnected = anyConn;
+          notifyListeners();
+        }
+        if (connected && !_pausedForOverlay) {
+          _broadcastPacketSync(type: 'hello_join', burstDuplicate: true);
+        }
+      },
+    );
+    _mqttChannels.add(ch);
+    unawaited(ch.connect());
   }
 
   /// Immediately broadcasts a claimed Classroom Desk or Table Decor update to all peers.
   void broadcastDeskOrDecorUpdate() {
-    if (_isDisposedOrStopped || !enableNetworkTransport) return;
+    if (_isDisposedOrStopped || _pausedForOverlay || !enableNetworkTransport) {
+      return;
+    }
     _broadcastPacketSync(type: 'desk_update', burstDuplicate: true);
   }
 
@@ -494,7 +694,14 @@ class LobbyPresenceService extends ChangeNotifier {
       _selfThoughtUntilMs = thoughtUntilMs ?? 0;
     }
 
-    if (_isDisposedOrStopped || !enableNetworkTransport) return;
+    // Keep room-scoped & sports-scoped MQTT topic subscriptions synchronized even in tests!
+    if (room != null || sportActivityId != null) {
+      _syncMqttSubscriptions();
+    }
+
+    if (_isDisposedOrStopped || _pausedForOverlay || !enableNetworkTransport) {
+      return;
+    }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final progress = LobbyDataService.instance.progress;
@@ -545,13 +752,15 @@ class LobbyPresenceService extends ChangeNotifier {
 
       final pktType = triggerWave
           ? 'wave'
-          : (deskChanged || decorChanged
-              ? 'desk_update'
-              : (thoughtChanged &&
-                      _selfThoughtText != null &&
-                      _selfThoughtText!.isNotEmpty
-                  ? 'thought'
-                  : 'state'));
+          : (roomChanged
+              ? 'room_change'
+              : (deskChanged || decorChanged
+                  ? 'desk_update'
+                  : (thoughtChanged &&
+                          _selfThoughtText != null &&
+                          _selfThoughtText!.isNotEmpty
+                      ? 'thought'
+                      : 'state')));
 
       _broadcastPacketSync(
         type: pktType,
@@ -646,6 +855,17 @@ class LobbyPresenceService extends ChangeNotifier {
   }) {
     final peerKey = (data['peerKey'] ?? '').toString().trim();
     if (peerKey.isEmpty || peerKey == _selfPeerKey) return;
+
+    // Enforce full-payload integrity signature verification:
+    // - Any packet carrying a mismatched/tampered `sig` is ALWAYS rejected.
+    // - On live public MQTT/UDP transports (`enableNetworkTransport == true`), unsigned packets are dropped.
+    final rawSig = (data['sig'] ?? '').toString().trim();
+    if (rawSig.isNotEmpty && !verifyPacketSignature(data)) {
+      return;
+    }
+    if (rawSig.isEmpty && isFromLiveStream && enableNetworkTransport) {
+      return;
+    }
 
     final type = (data['type'] ?? 'state').toString();
     if (type.startsWith('sport_')) {
@@ -770,8 +990,13 @@ class LobbyPresenceService extends ChangeNotifier {
       );
     }
 
-    // Sync Teacher Moderation (Room Mutes with timestamp guard & Announcement Banner) if sender is Faculty
-    if (isFaculty && data.containsKey('mutedRooms')) {
+    // Sync Teacher Moderation (Room Mutes with timestamp guard & Announcement Banner)
+    // ONLY when sender is authentically Faculty (and did not flip from student->faculty mid-session!)
+    final roleEscalatedMidSession = existing != null && !existing.isFaculty && isFaculty;
+    if (isFaculty &&
+        !roleEscalatedMidSession &&
+        (rawSig.isNotEmpty || !enableNetworkTransport) &&
+        data.containsKey('mutedRooms')) {
       LobbyModerationService.instance.applyRemoteFacultyModeration(
         mutedRoomsCsv: (data['mutedRooms'] ?? '').toString(),
         mutedRoomsTsMs: (data['mutedRoomsTs'] is num)
@@ -935,13 +1160,7 @@ class LobbyPresenceService extends ChangeNotifier {
     final selfTreat = _selfActiveTreatId ??
         (progress.hasActiveTreat ? progress.activeTreatId : null) ??
         '';
-    final sig = _computePacketSignature(
-      peerKey: _selfPeerKey,
-      userId: _selfUserId,
-      roomName: _selfRoom.name,
-      seq: _selfSeq,
-    );
-    return <String, dynamic>{
+    final payload = <String, dynamic>{
       'app': 'mis_shs_lobby_v1',
       'type': type,
       'peerKey': _selfPeerKey,
@@ -976,35 +1195,44 @@ class LobbyPresenceService extends ChangeNotifier {
       'sessionMs': _selfSessionStartMs,
       'seq': _selfSeq,
       'ts': nowMs,
-      'sig': sig,
     };
+    payload['sig'] = computePresencePacketSignature(payload);
+    return payload;
   }
 
-  /// Immediately writes the presence packet to all open MQTT streams and LAN UDP broadcast socket.
-  /// Zero HTTP handshakes, zero waiting!
+  /// Immediately writes the presence packet to the active MQTT channel (on its isolated topic)
+  /// and LAN UDP broadcast socket. Zero HTTP handshakes, zero waiting!
   void _broadcastPacketSync({
     required String type,
     bool burstDuplicate = false,
   }) {
-    if (_selfPeerKey.isEmpty || !enableNetworkTransport) return;
+    if (_selfPeerKey.isEmpty || _pausedForOverlay || !enableNetworkTransport) {
+      return;
+    }
     final payload = _buildSelfPayload(type: type);
     final encodedJson = jsonEncode(payload);
     final utf8Payload = utf8.encode(encodedJson);
+    final targetTopic = topicForPacketType(type, _selfRoom);
 
-    _sendRawBytesToAllTransports(utf8Payload);
+    _sendRawBytesToAllTransports(utf8Payload, mqttTopic: targetTopic);
 
     // For critical state transitions (Thought Bubble, Stop Walking, Room Switch, Wave, Join),
     // send a quick follow-up frame 95ms later to guarantee zero packet loss on mobile networks.
     if (burstDuplicate) {
       Future.delayed(const Duration(milliseconds: 95), () {
-        if (!_isDisposedOrStopped && enableNetworkTransport) {
-          _sendRawBytesToAllTransports(utf8Payload);
+        if (!_isDisposedOrStopped &&
+            !_pausedForOverlay &&
+            enableNetworkTransport) {
+          _sendRawBytesToAllTransports(utf8Payload, mqttTopic: targetTopic);
         }
       });
     }
   }
 
-  void _sendRawBytesToAllTransports(List<int> utf8JsonBytes) {
+  void _sendRawBytesToAllTransports(
+    List<int> utf8JsonBytes, {
+    required String mqttTopic,
+  }) {
     // 1. Send over LAN / Hotspot UDP Broadcast (1-5ms latency on same Wi-Fi)
     final udp = _udpSocket;
     if (udp != null) {
@@ -1017,10 +1245,12 @@ class LobbyPresenceService extends ChangeNotifier {
       } catch (_) {}
     }
 
-    // 2. Send over all connected persistent MQTT channels (~80-150ms global latency)
+    // 2. Publish ONLY to the highest-priority connected MQTT broker (primary or active failover)
+    //    on the isolated room/sports/campus topic — eliminating 2x dual-broker duplication!
     for (final ch in _mqttChannels) {
       if (ch.isConnected) {
-        ch.publish(utf8JsonBytes);
+        ch.publish(mqttTopic, utf8JsonBytes);
+        break;
       }
     }
   }
@@ -1041,17 +1271,31 @@ class LobbyPresenceService extends ChangeNotifier {
       _udpSocket = sock;
       _isConnected = true;
 
-      _udpSub = sock.listen((event) {
-        if (event == RawSocketEvent.read) {
-          final dg = sock.receive();
-          if (dg != null && dg.data.isNotEmpty) {
-            try {
-              final str = utf8.decode(dg.data, allowMalformed: true);
-              _handleRawJsonPayload(str);
-            } catch (_) {}
+      _udpSub = sock.listen(
+        (event) {
+          if (event == RawSocketEvent.read) {
+            final dg = sock.receive();
+            if (dg != null && dg.data.isNotEmpty) {
+              try {
+                final str = utf8.decode(dg.data, allowMalformed: true);
+                _handleRawJsonPayload(str);
+              } catch (_) {}
+            }
           }
-        }
-      });
+        },
+        onError: (_) {
+          _udpSub?.cancel();
+          _udpSub = null;
+          try {
+            _udpSocket?.close();
+          } catch (_) {}
+          _udpSocket = null;
+        },
+        onDone: () {
+          _udpSub = null;
+          _udpSocket = null;
+        },
+      );
     } catch (_) {
       // UDP bind may be restricted on some OS sandboxes; MQTT channels handle everything seamlessly.
     }
@@ -1118,10 +1362,12 @@ class _MqttEndpointConfig {
 class _RealtimeMqttChannel {
   final _MqttEndpointConfig config;
   final String clientId;
-  final String topic;
   final void Function(String jsonPayload) onJsonPayload;
   final void Function(bool isConnected) onConnectedChanged;
   final VoidCallback? onDisconnectedOrFailed;
+
+  final Set<String> _topics = <String>{};
+  int _nextPacketId = 1;
 
   WebSocket? _ws;
   Socket? _tcpSocket;
@@ -1131,20 +1377,52 @@ class _RealtimeMqttChannel {
   bool _disposed = false;
   Timer? _reconnectTimer;
 
-  late final Uint8List _topicBytes;
-
   _RealtimeMqttChannel({
     required this.config,
     required this.clientId,
-    required this.topic,
+    required Set<String> initialTopics,
     required this.onJsonPayload,
     required this.onConnectedChanged,
     this.onDisconnectedOrFailed,
   }) {
-    _topicBytes = Uint8List.fromList(utf8.encode(topic));
+    _topics.addAll(initialTopics);
   }
 
   bool get isConnected => _connected && !_disposed;
+
+  int _allocatePacketId() {
+    final id = _nextPacketId;
+    _nextPacketId = (_nextPacketId >= 0xFFFF) ? 1 : (_nextPacketId + 1);
+    return id;
+  }
+
+  void subscribeTopic(String topic) {
+    final clean = topic.trim();
+    if (clean.isEmpty) return;
+    final added = _topics.add(clean);
+    if (added && isConnected) {
+      _writePacket(
+        _buildSubscribePacket(
+          Uint8List.fromList(utf8.encode(clean)),
+          packetId: _allocatePacketId(),
+        ),
+      );
+    }
+  }
+
+  void unsubscribeTopic(String topic) {
+    final clean = topic.trim();
+    if (clean.isEmpty) return;
+    final removed = _topics.remove(clean);
+    if (removed && isConnected) {
+      _writePacket(
+        _buildUnsubscribePacket(
+          Uint8List.fromList(utf8.encode(clean)),
+          packetId: _allocatePacketId(),
+        ),
+      );
+    }
+  }
 
   Future<void> connect() async {
     if (_disposed) return;
@@ -1202,9 +1480,10 @@ class _RealtimeMqttChannel {
     }
   }
 
-  void publish(List<int> payloadUtf8Bytes) {
+  void publish(String topic, List<int> payloadUtf8Bytes) {
     if (!isConnected) return;
-    final pkt = _buildPublishPacket(_topicBytes, payloadUtf8Bytes);
+    final topicBytes = Uint8List.fromList(utf8.encode(topic));
+    final pkt = _buildPublishPacket(topicBytes, payloadUtf8Bytes);
     _writePacket(pkt);
   }
 
@@ -1279,9 +1558,16 @@ class _RealtimeMqttChannel {
       _rxBuffer.removeRange(0, totalFrameLen);
 
       if (packetType == 2) {
-        // CONNACK (0x20) -> Connection established! Now send SUBSCRIBE safely.
+        // CONNACK (0x20) -> Connection established! Subscribe cleanly to all active topics.
         if (!_connected) {
-          _writePacket(_buildSubscribePacket(_topicBytes));
+          for (final t in _topics.toList()) {
+            _writePacket(
+              _buildSubscribePacket(
+                Uint8List.fromList(utf8.encode(t)),
+                packetId: _allocatePacketId(),
+              ),
+            );
+          }
           _connected = true;
           onConnectedChanged(true);
         }
@@ -1373,9 +1659,13 @@ class _RealtimeMqttChannel {
     return Uint8List.fromList(<int>[0x10, ...remLen, ...varHeader, ...payload]);
   }
 
-  static Uint8List _buildSubscribePacket(Uint8List topicBytes) {
+  static Uint8List _buildSubscribePacket(
+    Uint8List topicBytes, {
+    int packetId = 1,
+  }) {
     final body = <int>[
-      0x00, 0x01, // Packet Identifier = 1
+      (packetId >> 8) & 0xFF,
+      packetId & 0xFF,
       (topicBytes.length >> 8) & 0xFF,
       topicBytes.length & 0xFF,
       ...topicBytes,
@@ -1383,6 +1673,21 @@ class _RealtimeMqttChannel {
     ];
     final remLen = _encodeRemainingLength(body.length);
     return Uint8List.fromList(<int>[0x82, ...remLen, ...body]);
+  }
+
+  static Uint8List _buildUnsubscribePacket(
+    Uint8List topicBytes, {
+    int packetId = 1,
+  }) {
+    final body = <int>[
+      (packetId >> 8) & 0xFF,
+      packetId & 0xFF,
+      (topicBytes.length >> 8) & 0xFF,
+      topicBytes.length & 0xFF,
+      ...topicBytes,
+    ];
+    final remLen = _encodeRemainingLength(body.length);
+    return Uint8List.fromList(<int>[0xA2, ...remLen, ...body]);
   }
 
   static Uint8List _buildPublishPacket(

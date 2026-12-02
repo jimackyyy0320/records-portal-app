@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -44,7 +45,8 @@ class SchoolLobbyScreen extends StatefulWidget {
   State<SchoolLobbyScreen> createState() => _SchoolLobbyScreenState();
 }
 
-class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
+class _SchoolLobbyScreenState extends State<SchoolLobbyScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final FocusNode _keyboardFocusNode = FocusNode();
   final Set<LogicalKeyboardKey> _pressedKeys = <LogicalKeyboardKey>{};
 
@@ -95,7 +97,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
 
   // Animation, Wave & Level-Up Celebration Act state
   int _animTick = 0;
-  int _frameCounter = 0;
+  double _animStepAccum = 0.0;
+  double _daylightCheckAccum = 0.0;
   double _waveBubbleProgress = 0.0;
   int _lastKnownLevel = 1;
   bool _levelTrackerArmed = false;
@@ -113,23 +116,72 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   List<Rect> _cachedSolids = const [];
   List<InteractiveZone> _cachedZones = const [];
 
-  /// Lightweight 60 Hz repaint trigger for `SchoolLobbyCanvasPainter` so smooth
+  /// Lightweight VSync repaint trigger for `SchoolLobbyCanvasPainter` so smooth
   /// walking, camera panning, and autonomous AI teachers repaint ONLY the canvas
-  /// without rebuilding the entire HUD widget tree every 16ms!
+  /// without rebuilding the entire HUD widget tree every frame!
   final ValueNotifier<int> _worldRepaintTick = ValueNotifier<int>(0);
 
-  Timer? _gameLoopTimer;
+  Ticker? _gameTicker;
+  Duration _lastTickElapsed = Duration.zero;
+  bool _appPaused = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _playerNickname = widget.session.name;
-    SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    _restoreLobbyOrientations();
     _initLobby();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final shouldPause = state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached;
+    if (shouldPause) {
+      _appPaused = true;
+      _pressedKeys.clear();
+      _lastTickElapsed = Duration.zero;
+      _gameTicker?.muted = true;
+    } else if (state == AppLifecycleState.resumed) {
+      _appPaused = false;
+      _lastTickElapsed = Duration.zero;
+      _gameTicker?.muted = _routePaused;
+      if (mounted) {
+        _daylightState = CampusDaylightState.resolve(mode: _daylightMode);
+        _worldRepaintTick.value++;
+      }
+    }
+  }
+
+  void _onVSyncTick(Duration elapsed) {
+    if (_lastTickElapsed == Duration.zero) {
+      _lastTickElapsed = elapsed;
+      _onGameTick(1.0 / 60.0);
+      return;
+    }
+    final deltaMicros = (elapsed - _lastTickElapsed).inMicroseconds;
+    _lastTickElapsed = elapsed;
+    if (deltaMicros <= 0) return;
+    final dt = (deltaMicros / 1000000.0).clamp(0.001, 0.05);
+    _onGameTick(dt);
+  }
+
+  void _restoreLobbyOrientations() {
+    if (_forcedLandscape) {
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
   }
 
   Future<void> _initLobby() async {
@@ -217,11 +269,11 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       ),
     );
 
-    // Start 60 FPS game loop (~16ms tick)
-    _gameLoopTimer = Timer.periodic(
-      const Duration(milliseconds: 16),
-      (_) => _onGameTick(0.016),
-    );
+    // Start VSync game loop measuring true elapsed delta-time (smooth on 30/60/90/120 Hz!)
+    _lastTickElapsed = Duration.zero;
+    _gameTicker = createTicker(_onVSyncTick)
+      ..muted = _appPaused || _routePaused
+      ..start();
 
     // Trigger First-Time Avatar & Nickname Creation Onboarding if first entry!
     if (!completedOnboarding && !_onboardingPromptShown) {
@@ -262,15 +314,24 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     LobbyDataService.instance.removeListener(_onLobbyProgressChanged);
     LobbySportsMatchService.instance.onLocalMatchFinished = null;
     LobbySportsMatchService.instance.leaveCurrentMatch();
+    LobbySportsLanService.instance.stopDiscoveryListener();
+    unawaited(LobbySportsLanService.instance.stopLanSession());
     LobbyPresenceService.instance.stopPresence();
     LobbyRadioService.instance.setLocalListening(false);
-    _gameLoopTimer?.cancel();
+    _gameTicker?.stop();
+    _gameTicker?.dispose();
+    _gameTicker = null;
     _worldRepaintTick.dispose();
     _keyboardFocusNode.dispose();
-    SystemChrome.setPreferredOrientations(const []);
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     super.dispose();
   }
 
@@ -278,8 +339,11 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     HapticFeedback.selectionClick();
     if (isCurrentlyLandscape) {
       _forcedLandscape = false;
+      // Restore full auto-rotation instead of hard-locking portrait-only!
       SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
       ]);
     } else {
       _forcedLandscape = true;
@@ -830,9 +894,11 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         ? _cachedSolids
         : <Rect>[..._cachedSolids, ...lockedCourtSolids];
 
-    // Refresh device-clock daylight/nighttime state every ~30 seconds
+    // Refresh device-clock daylight/nighttime state every ~30 real seconds
     var daylightPhaseChanged = false;
-    if (_frameCounter % 1800 == 0) {
+    _daylightCheckAccum += dt;
+    if (_daylightCheckAccum >= 30.0) {
+      _daylightCheckAccum = 0.0;
       final nextLight = CampusDaylightState.resolve(mode: _daylightMode);
       if (nextLight.periodLabel != _daylightState.periodLabel ||
           (nextLight.nightFactor - _daylightState.nightFactor).abs() > 0.02) {
@@ -949,13 +1015,18 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     final activeCanvasSize = _lastCanvasViewportSize.isEmpty
         ? _lastViewportSize
         : _lastCanvasViewportSize;
+    double smoothAlpha(double base60HzAlpha) =>
+        (1.0 - math.pow(1.0 - base60HzAlpha, dt * 60.0))
+            .toDouble()
+            .clamp(0.02, 1.0);
     if (activeSportsMatch != null && !activeCanvasSize.isEmpty) {
       final isLandCanvas = activeCanvasSize.width > activeCanvasSize.height;
       final localTeam = sportsSvc.localPlayerSlot?.team ?? 0;
 
       if (isLandCanvas) {
         // LANDSCAPE WIDESCREEN: Keep horizontal (`0°`) so the ENTIRE court fills the wide screen huge & HD!
-        _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, 0.0, 0.24)!;
+        _cameraRotationRad =
+            ui.lerpDouble(_cameraRotationRad, 0.0, smoothAlpha(0.24))!;
         if (_cameraRotationRad.abs() <= 0.004) _cameraRotationRad = 0.0;
 
         final court = activeSportsMatch.courtBounds.inflate(16.0);
@@ -965,13 +1036,16 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         final fitY = availH / court.height;
         final targetCourtZoom = math.min(fitX, fitY).clamp(1.02, 2.65);
 
-        _cameraZoom = ui.lerpDouble(_cameraZoom, targetCourtZoom, 0.16)!;
+        _cameraZoom =
+            ui.lerpDouble(_cameraZoom, targetCourtZoom, smoothAlpha(0.16))!;
         _cameraCenter =
-            Offset.lerp(_cameraCenter, court.center, 0.18) ?? court.center;
+            Offset.lerp(_cameraCenter, court.center, smoothAlpha(0.18)) ??
+                court.center;
       } else {
         // PORTRAIT PHONE: Smooth Vertical Court View (`±90°`, YOUR team always at the bottom facing UP!)
         final targetRot = localTeam == 1 ? (math.pi / 2) : (-math.pi / 2);
-        _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, targetRot, 0.22)!;
+        _cameraRotationRad =
+            ui.lerpDouble(_cameraRotationRad, targetRot, smoothAlpha(0.22))!;
 
         final court = activeSportsMatch.courtBounds.inflate(22.0);
         const bottomControlsReservePx = 118.0;
@@ -991,13 +1065,16 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         );
         final shiftWorld = (bottomControlsReservePx * 0.45) / targetCourtZoom;
         final targetCenter = court.center - worldUp * shiftWorld;
-        _cameraZoom = ui.lerpDouble(_cameraZoom, targetCourtZoom, 0.16)!;
+        _cameraZoom =
+            ui.lerpDouble(_cameraZoom, targetCourtZoom, smoothAlpha(0.16))!;
         _cameraCenter =
-            Offset.lerp(_cameraCenter, targetCenter, 0.18) ?? targetCenter;
+            Offset.lerp(_cameraCenter, targetCenter, smoothAlpha(0.18)) ??
+                targetCenter;
       }
     } else {
       if (_cameraRotationRad.abs() > 0.004) {
-        _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, 0.0, 0.22)!;
+        _cameraRotationRad =
+            ui.lerpDouble(_cameraRotationRad, 0.0, smoothAlpha(0.22))!;
         if (_cameraRotationRad.abs() <= 0.004) _cameraRotationRad = 0.0;
       }
       if (!_userAdjustedZoom && !_lastViewportSize.isEmpty) {
@@ -1007,21 +1084,24 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         final normalZoom = isLand
             ? (shortest < 420 ? 1.18 : 1.28)
             : (shortest < 380 ? 1.05 : 1.15);
-        _cameraZoom = ui.lerpDouble(_cameraZoom, normalZoom, 0.14)!;
+        _cameraZoom =
+            ui.lerpDouble(_cameraZoom, normalZoom, smoothAlpha(0.14))!;
       }
       final desiredCamera =
           _clampCameraToWorld(_playerPos, _lastViewportSize, _cameraZoom);
       _cameraCenter =
-          Offset.lerp(_cameraCenter, desiredCamera, 0.16) ?? desiredCamera;
+          Offset.lerp(_cameraCenter, desiredCamera, smoothAlpha(0.16)) ??
+              desiredCamera;
     }
     final cameraMoved = (_cameraCenter - prevCamera).distanceSquared > 0.04 ||
         (_cameraZoom - prevZoom).abs() > 0.002 ||
         (_cameraRotationRad - prevRot).abs() > 0.002;
 
-    // 3. Advance 10 FPS sprite animation counter & visual effects
-    _frameCounter++;
+    // 3. Advance fixed 10 FPS sprite animation cadence (refresh-rate independent!) & visual effects
     var animChanged = false;
-    if (_frameCounter % 6 == 0) {
+    _animStepAccum += dt;
+    while (_animStepAccum >= 0.1) {
+      _animStepAccum -= 0.1;
       _animTick++;
       animChanged = true;
     }
@@ -1413,8 +1493,20 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   Future<void> _openSovereignStoryMode() async {
     _pressedKeys.clear();
     _routePaused = true;
+    _lastTickElapsed = Duration.zero;
+    _gameTicker?.muted = true;
+    final wasRadioListening = LobbyRadioService.instance.isListeningLocally;
+    if (wasRadioListening) {
+      LobbyRadioService.instance.setLocalListening(false);
+    }
+    LobbyPresenceService.instance.setPausedForOverlay(true);
     HapticFeedback.heavyImpact();
     LobbyAudioService.instance.playGbaEncounterSwirl();
+    // Lock Landscape cleanly before entering Story Mode so all 6 dungeon touch controls fit uncramped!
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     try {
       await Navigator.of(context).push(
         PageRouteBuilder<void>(
@@ -1431,6 +1523,13 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       );
     } finally {
       _routePaused = false;
+      _lastTickElapsed = Duration.zero;
+      _gameTicker?.muted = _appPaused;
+      _restoreLobbyOrientations();
+      LobbyPresenceService.instance.setPausedForOverlay(false);
+      if (wasRadioListening && mounted) {
+        LobbyRadioService.instance.setLocalListening(true);
+      }
     }
     if (mounted) {
       setState(() {});

@@ -813,8 +813,27 @@ class DungeonAudioService {
         case DungeonPhysicsEventKind.lootCollected:
           play(DungeonSfxCue.lootPickup);
           break;
+        case DungeonPhysicsEventKind.waystoneLit:
+          play(DungeonSfxCue.secretDiscovered);
+          break;
+        case DungeonPhysicsEventKind.plateGateUnlocked:
+          play(DungeonSfxCue.gateUnlock);
+          break;
+        case DungeonPhysicsEventKind.timedGateClosed:
+          play(DungeonSfxCue.shieldClang);
+          break;
         case DungeonPhysicsEventKind.grappleReleased:
         case DungeonPhysicsEventKind.crumbleCollapsed:
+        case DungeonPhysicsEventKind.footstepDust:
+          break;
+        case DungeonPhysicsEventKind.hardLanded:
+          play(DungeonSfxCue.land);
+          break;
+        case DungeonPhysicsEventKind.meteorLanded:
+          play(DungeonSfxCue.crateShatter);
+          break;
+        case DungeonPhysicsEventKind.trapDartFired:
+          play(DungeonSfxCue.slashLight);
           break;
       }
     }
@@ -861,6 +880,7 @@ class DungeonAudioService {
           play(DungeonSfxCue.secretDiscovered);
           break;
         case DungeonCombatEventKind.gateUnlocked:
+        case DungeonCombatEventKind.timedGateOpened:
           play(DungeonSfxCue.gateUnlock);
           break;
         case DungeonCombatEventKind.pogoLanternStruck:

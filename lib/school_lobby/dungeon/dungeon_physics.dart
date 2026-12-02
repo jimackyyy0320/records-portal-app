@@ -18,6 +18,13 @@ enum DungeonPhysicsEventKind {
   hazardHit,
   crumbleCollapsed,
   lootCollected,
+  waystoneLit,
+  plateGateUnlocked,
+  timedGateClosed,
+  hardLanded,
+  footstepDust,
+  meteorLanded,
+  trapDartFired,
 }
 
 class DungeonPhysicsEvent {
@@ -76,37 +83,38 @@ class DungeonPhysicsTunables {
 
   const DungeonPhysicsTunables({
     this.fixedSubStep = 1.0 / 120.0,
-    this.gravity = 1340.0,
-    this.fallGravityMultiplier = 1.28,
-    this.maxFallSpeed = 540.0,
-    this.runSpeed = 205.0,
-    this.groundAccel = 1950.0,
-    this.groundDecel = 2250.0,
-    this.airAccel = 1350.0,
-    this.airDecel = 650.0,
-    this.jumpVelocity = -425.0,
-    this.doubleJumpVelocity = -385.0,
-    this.variableJumpCutFactor = 0.48,
-    this.coyoteTimeSec = 0.110,
-    this.jumpBufferSec = 0.120,
+    this.gravity = 1120.0,
+    this.fallGravityMultiplier = 1.32,
+    this.maxFallSpeed = 520.0,
+    // Deliberate, readable exploration pace (~8.4 tiles/sec) with realistic inertia
+    this.runSpeed = 134.0,
+    this.groundAccel = 1180.0,
+    this.groundDecel = 1480.0,
+    this.airAccel = 860.0,
+    this.airDecel = 380.0,
+    this.jumpVelocity = -378.0,
+    this.doubleJumpVelocity = -348.0,
+    this.variableJumpCutFactor = 0.50,
+    this.coyoteTimeSec = 0.115,
+    this.jumpBufferSec = 0.125,
     this.dropThroughSec = 0.220,
-    this.climbSpeed = 128.0,
-    this.wallSlideMaxFall = 108.0,
-    this.wallCoyoteSec = 0.105,
-    this.wallJumpVx = 242.0,
-    this.wallJumpVy = -408.0,
-    this.wallJumpLockSec = 0.125,
-    this.dashSpeed = 470.0,
-    this.dashDurationSec = 0.180,
-    this.dashInvulnSec = 0.220,
-    this.dashCooldownSec = 0.450,
-    this.pogoBounceVy = -405.0,
+    this.climbSpeed = 96.0,
+    this.wallSlideMaxFall = 86.0,
+    this.wallCoyoteSec = 0.110,
+    this.wallJumpVx = 195.0,
+    this.wallJumpVy = -355.0,
+    this.wallJumpLockSec = 0.120,
+    this.dashSpeed = 330.0,
+    this.dashDurationSec = 0.165,
+    this.dashInvulnSec = 0.210,
+    this.dashCooldownSec = 0.480,
+    this.pogoBounceVy = -355.0,
     this.grappleRangePx = 176.0,
-    this.grappleZipSpeed = 610.0,
-    this.grappleReleasePopVy = -295.0,
+    this.grappleZipSpeed = 400.0,
+    this.grappleReleasePopVy = -265.0,
     this.grappleCooldownSec = 0.55,
     this.cornerCorrectionPx = 5.0,
-    this.crumbleShakeSec = 0.45,
+    this.crumbleShakeSec = 0.50,
     this.crumbleRespawnSec = 3.0,
   });
 }
@@ -133,12 +141,17 @@ class DungeonPhysicsEngine {
     required DungeonChamberRuntime chamber,
     required DungeonPlayerInput input,
     bool hasDoubleJumpCharm = false,
+    bool hasDoubleJumpSkill = false,
+    bool hasAirDashSkill = true,
+    bool hasMeteorLandingSkill = false,
     bool hasMagnetCharm = false,
     bool hasStalwartWardCharm = false,
+    double worldTimeSec = 0.0,
   }) {
     final events = <DungeonPhysicsEvent>[];
     final clampedDt = dt.clamp(0.0, 0.05);
     _accumulator += clampedDt;
+    final canDoubleJump = hasDoubleJumpCharm || hasDoubleJumpSkill;
 
     // Edge-triggered button presses are consumed on the first sub-step of the frame
     var pendingInput = input;
@@ -151,8 +164,12 @@ class DungeonPhysicsEngine {
         input: pendingInput,
         events: events,
         hasDoubleJumpCharm: hasDoubleJumpCharm,
+        canDoubleJump: canDoubleJump,
+        hasAirDashSkill: hasAirDashSkill,
+        hasMeteorLandingSkill: hasMeteorLandingSkill,
         hasMagnetCharm: hasMagnetCharm,
         hasStalwartWardCharm: hasStalwartWardCharm,
+        worldTimeSec: worldTimeSec,
       );
       _accumulator -= tunables.fixedSubStep;
       subSteps++;
@@ -175,8 +192,12 @@ class DungeonPhysicsEngine {
         input: pendingInput,
         events: events,
         hasDoubleJumpCharm: hasDoubleJumpCharm,
+        canDoubleJump: canDoubleJump,
+        hasAirDashSkill: hasAirDashSkill,
+        hasMeteorLandingSkill: hasMeteorLandingSkill,
         hasMagnetCharm: hasMagnetCharm,
         hasStalwartWardCharm: hasStalwartWardCharm,
+        worldTimeSec: worldTimeSec,
       );
       _accumulator = 0.0;
     }
@@ -191,8 +212,12 @@ class DungeonPhysicsEngine {
     required DungeonPlayerInput input,
     required List<DungeonPhysicsEvent> events,
     required bool hasDoubleJumpCharm,
+    required bool canDoubleJump,
+    required bool hasAirDashSkill,
+    required bool hasMeteorLandingSkill,
     required bool hasMagnetCharm,
     required bool hasStalwartWardCharm,
+    required double worldTimeSec,
   }) {
     // 1. Tick cooldown & forgiveness timers
     player.idleTime += dt;
@@ -206,6 +231,8 @@ class DungeonPhysicsEngine {
     player.invulnTimer = math.max(0.0, player.invulnTimer - dt);
     player.knockbackLockTimer = math.max(0.0, player.knockbackLockTimer - dt);
     player.pogoBounceTimer = math.max(0.0, player.pogoBounceTimer - dt);
+    player.pickupPopTimer = math.max(0.0, player.pickupPopTimer - dt);
+    player.hardLandingTimer = math.max(0.0, player.hardLandingTimer - dt);
 
     // Recover visual squash & stretch smoothly toward (1.0, 1.0)
     player.squashX += (1.0 - player.squashX) * math.min(1.0, dt * 16.0);
@@ -219,8 +246,12 @@ class DungeonPhysicsEngine {
       }
     }
 
-    // Tick crumble blocks (shake -> collapse -> regenerate)
+    // Tick crumble blocks, moving platforms, timed gates, push-blocks & environmental traps!
     _stepCrumbleBlocks(dt, chamber, events);
+    _stepMovingPlatforms(dt, player, chamber);
+    _stepTimedGate(dt, player, chamber, events);
+    _stepPushBlocksAndPlates(dt, player, chamber, events);
+    _stepTraps(dt, player, chamber, events, hasStalwartWardCharm, worldTimeSec);
 
     // Update facing direction when player actively steers (unless dashing/locked)
     if (!player.isDashing &&
@@ -280,10 +311,12 @@ class DungeonPhysicsEngine {
       final dist = math.sqrt(dx * dx + dy * dy);
       if (dist <= 10.0 || player.grappleTimer <= 0.0) {
         player.grappleActive = false;
+        player.hookAttackActive = false;
+        player.hookAttackTargetId = null;
         player.vy = tunables.grappleReleasePopVy;
         player.vx = player.facing * tunables.runSpeed * 0.72;
         player.airDashAvailable = true;
-        player.doubleJumpAvailable = hasDoubleJumpCharm;
+        player.doubleJumpAvailable = canDoubleJump;
         player.squashX = 0.80;
         player.squashY = 1.22;
         events.add(
@@ -298,17 +331,67 @@ class DungeonPhysicsEngine {
         final ny = dy / dist;
         player.vx = nx * tunables.grappleZipSpeed;
         player.vy = ny * tunables.grappleZipSpeed;
-        _moveAndCollide(dt, player, chamber, events, hasDoubleJumpCharm);
+        _moveAndCollide(dt, player, chamber, events, canDoubleJump);
+        _checkHazards(player, chamber, events, hasStalwartWardCharm);
         _stepLootDrops(dt, player, chamber, events, hasMagnetCharm);
         return;
       }
     }
 
-    // 4. Check Silk Dash Initiation (Ground or Air Dash with I-Frames!)
+    // 3b. Jump Meteor Landing Initiation (Level 5 Skill: Down + Dash while airborne!)
+    if (!player.isGrounded &&
+        !player.isOnLadder &&
+        !player.meteorDiveActive &&
+        hasMeteorLandingSkill &&
+        input.moveY > 0.55 &&
+        input.dashJustPressed &&
+        player.dashCooldownTimer <= 0.0) {
+      player.meteorDiveActive = true;
+      player.meteorDiveStartY = player.y;
+      player.dashTimer = 0.0;
+      player.dashCooldownTimer = tunables.dashCooldownSec;
+      player.invulnTimer = math.max(player.invulnTimer, 0.28);
+      player.vx = 0.0;
+      player.vy = 475.0;
+      player.squashX = 0.70;
+      player.squashY = 1.38;
+      events.add(
+        DungeonPhysicsEvent(
+          kind: DungeonPhysicsEventKind.dashed,
+          x: player.centerX,
+          y: player.centerY,
+        ),
+      );
+    }
+
+    // 3c. Active Jump Meteor Dive (blazing vertical slam straight to floor!)
+    if (player.meteorDiveActive) {
+      player.vx = 0.0;
+      player.vy = 490.0;
+      _afterimageSampleTimer -= dt;
+      if (_afterimageSampleTimer <= 0.0) {
+        _afterimageSampleTimer = 0.025;
+        player.afterimages.add(
+          DashAfterimage(x: player.x, y: player.y, facing: player.facing),
+        );
+        if (player.afterimages.length > 7) {
+          player.afterimages.removeAt(0);
+        }
+      }
+      _moveAndCollide(dt, player, chamber, events, canDoubleJump);
+      _checkMovingPlatformLanding(player, chamber, events, canDoubleJump);
+      _checkHazards(player, chamber, events, hasStalwartWardCharm);
+      _stepLootDrops(dt, player, chamber, events, hasMagnetCharm);
+      return;
+    }
+
+    // 4. Check Silk Dash Initiation (Ground Dash always; Air Dash unlocked at Level 3 Jump Dash!)
+    final canDashNow = player.isGrounded ||
+        (hasAirDashSkill && (player.airDashAvailable || player.isWallSliding));
     if (input.dashJustPressed &&
         !player.isDashing &&
         player.dashCooldownTimer <= 0.0 &&
-        (player.isGrounded || player.airDashAvailable || player.isWallSliding)) {
+        canDashNow) {
       var dashDir = player.facing;
       if (player.isWallSliding && !player.isGrounded) {
         // Silksong feel: dashing off a wall automatically kicks away from the wall
@@ -360,7 +443,7 @@ class DungeonPhysicsEngine {
         // Soft momentum carry-over at end of dash
         player.vx = player.dashDir * tunables.runSpeed * 0.85;
       }
-      _moveAndCollide(dt, player, chamber, events, hasDoubleJumpCharm);
+      _moveAndCollide(dt, player, chamber, events, canDoubleJump);
       _stepLootDrops(dt, player, chamber, events, hasMagnetCharm);
       return;
     }
@@ -371,7 +454,7 @@ class DungeonPhysicsEngine {
       player.isOnLadder = true;
       player.isGrounded = false;
       player.airDashAvailable = true;
-      player.doubleJumpAvailable = hasDoubleJumpCharm;
+      player.doubleJumpAvailable = canDoubleJump;
     } else if (!overlappingLadder) {
       player.isOnLadder = false;
     }
@@ -393,26 +476,54 @@ class DungeonPhysicsEngine {
           ),
         );
       }
-      _moveAndCollide(dt, player, chamber, events, hasDoubleJumpCharm);
+      _moveAndCollide(dt, player, chamber, events, canDoubleJump);
       _stepLootDrops(dt, player, chamber, events, hasMagnetCharm);
       return;
     }
 
-    // 7. Horizontal Ground / Air Acceleration
+    // 7. Realistic Horizontal Ground / Air Acceleration, Surface Traction & Footsteps
     final agilityMult = hasDoubleJumpCharm ? 1.12 : 1.0;
     final maxRun = tunables.runSpeed * agilityMult;
+    // Wet coastal/rainy stonework (Acts I–II) has subtle momentum glide vs crisp bunker concrete
+    final surfaceGrip =
+        (chamber.spec.actNumber == 1 || chamber.spec.actNumber == 2) ? 0.78 : 1.0;
     if (player.wallJumpLockTimer <= 0.0 && player.knockbackLockTimer <= 0.0) {
-      final targetVx = input.moveX.abs() > 0.1 ? input.moveX * maxRun : 0.0;
+      final rawMag = input.moveX.abs();
+      // Slight squared response for low joystick tilt -> easy slow walk near NPCs/secrets!
+      final curvedMag = rawMag <= 0.1
+          ? 0.0
+          : (rawMag < 0.65 ? rawMag * (0.62 + rawMag * 0.58) : rawMag);
+      final targetVx = curvedMag > 0.0
+          ? (input.moveX >= 0 ? 1.0 : -1.0) * curvedMag * maxRun
+          : 0.0;
       final accel = player.isGrounded
-          ? (targetVx.abs() > 0.1 ? tunables.groundAccel : tunables.groundDecel)
+          ? (targetVx.abs() > 0.1
+              ? tunables.groundAccel * surfaceGrip
+              : tunables.groundDecel * surfaceGrip)
           : (targetVx.abs() > 0.1 ? tunables.airAccel : tunables.airDecel);
       player.vx = _moveToward(player.vx, targetVx, accel * dt);
+    } else if (player.knockbackLockTimer > 0.0) {
+      // Realistic knockback friction decay instead of instant stop
+      final kbDrag = player.isGrounded ? 620.0 * surfaceGrip : 220.0;
+      player.vx = _moveToward(player.vx, 0.0, kbDrag * dt);
     }
 
-    if (player.isGrounded && player.vx.abs() > 14.0) {
+    if (player.isGrounded && player.vx.abs() > 24.0) {
       player.runAnimTime += dt * (player.vx.abs() / maxRun) * 10.5;
+      player.footstepDustAccum += dt;
+      if (player.footstepDustAccum >= 0.26) {
+        player.footstepDustAccum = 0.0;
+        events.add(
+          DungeonPhysicsEvent(
+            kind: DungeonPhysicsEventKind.footstepDust,
+            x: player.centerX - player.facing * 3.0,
+            y: player.bottom,
+          ),
+        );
+      }
     } else if (player.isGrounded) {
       player.runAnimTime = 0.0;
+      player.footstepDustAccum = 0.18;
     }
 
     // 8. Jump Execution (Ground + Coyote, Wall-Jump, or Double-Jump)
@@ -474,8 +585,10 @@ class DungeonPhysicsEngine {
       player.vy *= tunables.variableJumpCutFactor;
     }
 
-    // 9. Gravity & Wall-Slide Clamp
-    final gravMult = player.vy > 0.0 ? tunables.fallGravityMultiplier : 1.0;
+    // 9. Realistic Asymmetric Gravity (apex hang-time near vy≈0 + heavier fall!) & Wall-Slide
+    final gravMult = player.vy.abs() < 42.0 && !player.isGrounded
+        ? 0.78
+        : (player.vy > 0.0 ? tunables.fallGravityMultiplier : 1.0);
     player.vy = math.min(
       tunables.maxFallSpeed,
       player.vy + tunables.gravity * gravMult * dt,
@@ -492,8 +605,10 @@ class DungeonPhysicsEngine {
       player.isWallSliding = false;
     }
 
-    // 10. Swept Axis-Separated Tile Resolution & Hazard Check
-    _moveAndCollide(dt, player, chamber, events, hasDoubleJumpCharm);
+    // 10. Swept Axis-Separated Tile Resolution, Moving Platforms, Waystones & Hazards
+    _moveAndCollide(dt, player, chamber, events, canDoubleJump);
+    _checkMovingPlatformLanding(player, chamber, events, canDoubleJump);
+    _checkWaystones(player, chamber, events);
     _checkHazards(player, chamber, events, hasStalwartWardCharm);
     _stepLootDrops(dt, player, chamber, events, hasMagnetCharm);
   }
@@ -609,7 +724,33 @@ class DungeonPhysicsEngine {
           player.lastSafeGroundX = player.x;
           player.lastSafeGroundY = player.y;
         }
-        if (!wasGrounded && preLandingVy > 110.0) {
+        if (player.meteorDiveActive) {
+          player.meteorDiveActive = false;
+          player.hardLandingTimer = 0.22;
+          player.squashX = 1.36;
+          player.squashY = 0.66;
+          events.add(
+            DungeonPhysicsEvent(
+              kind: DungeonPhysicsEventKind.meteorLanded,
+              x: player.centerX,
+              y: player.bottom,
+              intensity: 1.0,
+            ),
+          );
+        } else if (!wasGrounded && preLandingVy > 350.0) {
+          // Hard-landing realistic squash & ground shockwave!
+          player.hardLandingTimer = 0.16;
+          player.squashX = 1.26;
+          player.squashY = 0.74;
+          events.add(
+            DungeonPhysicsEvent(
+              kind: DungeonPhysicsEventKind.hardLanded,
+              x: player.centerX,
+              y: player.bottom,
+              intensity: (preLandingVy / tunables.maxFallSpeed).clamp(0.7, 1.0),
+            ),
+          );
+        } else if (!wasGrounded && preLandingVy > 110.0) {
           // `craft-game-floors` landing squash (y 0.85 for ~0.1s)
           player.squashX = 1.18;
           player.squashY = 0.84;
@@ -788,6 +929,9 @@ class DungeonPhysicsEngine {
           player.invulnTimer = hasStalwartWardCharm ? 1.55 : 1.0;
           player.dashTimer = 0.0;
           player.grappleActive = false;
+          player.meteorDiveActive = false;
+          player.hookAttackActive = false;
+          player.hookAttackTargetId = null;
           // Hollow Knight / Silksong spike recovery: snap back to last safe ground!
           player.x = player.lastSafeGroundX;
           player.y = player.lastSafeGroundY;
@@ -876,6 +1020,355 @@ class DungeonPhysicsEngine {
       } else {
         drop.y = rowNext * kDungeonTileSize - 3.2;
         drop.vy = drop.vy.abs() > 45.0 ? -drop.vy * 0.35 : 0.0;
+      }
+    }
+  }
+
+  void _stepMovingPlatforms(
+    double dt,
+    DungeonPlayerPhysicsState player,
+    DungeonChamberRuntime chamber,
+  ) {
+    for (final mp in chamber.movingPlatforms) {
+      final sx = mp.spec.startCol * kDungeonTileSize;
+      final sy = mp.spec.startRow * kDungeonTileSize;
+      final ex = mp.spec.endCol * kDungeonTileSize;
+      final ey = mp.spec.endRow * kDungeonTileSize;
+      final dist = math.sqrt((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy));
+      if (dist < 1.0) continue;
+
+      final prevX = mp.x;
+      final prevY = mp.y;
+      final stepPhase = (mp.spec.speedPxPerSec / dist) * dt;
+      mp.phase = (mp.phase + stepPhase) % 2.0;
+      final tRaw = mp.phase <= 1.0 ? mp.phase : (2.0 - mp.phase);
+      // Smooth sine ease at endpoints so platforms feel mechanical and fair
+      final t = 0.5 - 0.5 * math.cos(tRaw * math.pi);
+      mp.x = sx + (ex - sx) * t;
+      mp.y = sy + (ey - sy) * t;
+      mp.vx = (mp.x - prevX) / math.max(dt, 1e-4);
+      mp.vy = (mp.y - prevY) / math.max(dt, 1e-4);
+
+      // Carry player smoothly when standing atop this moving platform
+      final standingOnIt = player.isGrounded &&
+          player.right > prevX + 1.0 &&
+          player.x < prevX + mp.width - 1.0 &&
+          (player.bottom - prevY).abs() <= 3.5;
+      if (standingOnIt) {
+        final dx = mp.x - prevX;
+        final dy = mp.y - prevY;
+        if (!_overlapsSolidAt(player.x + dx, player.y + dy, player.width, player.height, chamber)) {
+          player.x += dx;
+          player.y += dy;
+        }
+      }
+    }
+  }
+
+  void _checkMovingPlatformLanding(
+    DungeonPlayerPhysicsState player,
+    DungeonChamberRuntime chamber,
+    List<DungeonPhysicsEvent> events,
+    bool hasDoubleJumpCharm,
+  ) {
+    if (player.vy < 0.0 || player.dropThroughTimer > 0.0) return;
+    for (final mp in chamber.movingPlatforms) {
+      if (player.right <= mp.x + 1.0 || player.x >= mp.x + mp.width - 1.0) {
+        continue;
+      }
+      if (player.bottom >= mp.y - 1.5 && player.bottom <= mp.y + 7.5) {
+        final wasGrounded = player.isGrounded;
+        final preVy = player.vy;
+        player.y = mp.y - player.height;
+        player.vy = 0.0;
+        player.isGrounded = true;
+        player.isOnOneWayPlatform = true;
+        player.coyoteTimer = tunables.coyoteTimeSec;
+        player.airDashAvailable = true;
+        player.doubleJumpAvailable = hasDoubleJumpCharm;
+        if (player.meteorDiveActive) {
+          player.meteorDiveActive = false;
+          player.hardLandingTimer = 0.22;
+          player.squashX = 1.36;
+          player.squashY = 0.66;
+          events.add(
+            DungeonPhysicsEvent(
+              kind: DungeonPhysicsEventKind.meteorLanded,
+              x: player.centerX,
+              y: player.bottom,
+              intensity: 1.0,
+            ),
+          );
+        } else if (!wasGrounded && preVy > 110.0) {
+          player.squashX = 1.16;
+          player.squashY = 0.86;
+          events.add(
+            DungeonPhysicsEvent(
+              kind: DungeonPhysicsEventKind.landed,
+              x: player.centerX,
+              y: player.bottom,
+              intensity: (preVy / tunables.maxFallSpeed).clamp(0.3, 1.0),
+            ),
+          );
+        }
+        return;
+      }
+    }
+  }
+
+  void _stepTimedGate(
+    double dt,
+    DungeonPlayerPhysicsState player,
+    DungeonChamberRuntime chamber,
+    List<DungeonPhysicsEvent> events,
+  ) {
+    if (chamber.timedGateTimer > 0.0) {
+      chamber.timedGateTimer = math.max(0.0, chamber.timedGateTimer - dt);
+      if (chamber.timedGateTimer <= 0.0) {
+        // Prevent soft-lock: if player overlaps a newly closed `%` timedGate tile,
+        // smoothly eject them clear to the nearest horizontal side!
+        final c0 = (player.x / kDungeonTileSize).floor();
+        final c1 = ((player.right - 0.1) / kDungeonTileSize).floor();
+        final r0 = (player.y / kDungeonTileSize).floor();
+        final r1 = ((player.bottom - 0.1) / kDungeonTileSize).floor();
+        outer:
+        for (var r = r0; r <= r1; r++) {
+          for (var c = c0; c <= c1; c++) {
+            if (chamber.spec.tileAt(c, r) == DungeonTileType.timedGate) {
+              final tileCenterX = (c + 0.5) * kDungeonTileSize;
+              final leftSafeX = c * kDungeonTileSize - player.width - 1.0;
+              final rightSafeX = (c + 1) * kDungeonTileSize + 1.0;
+              if (player.centerX < tileCenterX &&
+                  !_overlapsSolidAt(
+                      leftSafeX, player.y, player.width, player.height, chamber)) {
+                player.x = leftSafeX;
+              } else if (!_overlapsSolidAt(
+                  rightSafeX, player.y, player.width, player.height, chamber)) {
+                player.x = rightSafeX;
+              } else {
+                player.x = player.lastSafeGroundX;
+                player.y = player.lastSafeGroundY;
+              }
+              player.vx = 0.0;
+              break outer;
+            }
+          }
+        }
+        // Reset timed switches so player can re-ring the bell!
+        for (final br in chamber.breakables.values) {
+          if (br.kind == DungeonTileType.timedSwitch) {
+            br.hp = 1;
+            br.brokenOrTriggered = false;
+          }
+        }
+        events.add(
+          DungeonPhysicsEvent(
+            kind: DungeonPhysicsEventKind.timedGateClosed,
+            x: 0.0,
+            y: 0.0,
+          ),
+        );
+      }
+    }
+  }
+
+  void _stepPushBlocksAndPlates(
+    double dt,
+    DungeonPlayerPhysicsState player,
+    DungeonChamberRuntime chamber,
+    List<DungeonPhysicsEvent> events,
+  ) {
+    if (chamber.pushBlocks.isEmpty) return;
+
+    for (final blk in chamber.pushBlocks) {
+      // Gravity & horizontal friction for pushable stone relic blocks
+      blk.vy = math.min(340.0, blk.vy + 780.0 * dt);
+      blk.vx *= math.pow(0.015, dt).toDouble();
+      if (blk.vx.abs() < 4.0) blk.vx = 0.0;
+
+      // Player pushing into block horizontally
+      final pRect = player.hitbox;
+      final bRect = blk.rect;
+      if (pRect.overlaps(bRect.inflate(1.2)) &&
+          pRect.bottom > bRect.top + 3.0 &&
+          pRect.top < bRect.bottom - 2.0) {
+        if (player.centerX < blk.centerX && player.vx > 18.0) {
+          blk.vx = math.max(blk.vx, 64.0);
+        } else if (player.centerX > blk.centerX && player.vx < -18.0) {
+          blk.vx = math.min(blk.vx, -64.0);
+        }
+      }
+
+      // Move X + wall check
+      final nextX = blk.x + blk.vx * dt;
+      if (!_overlapsSolidAt(nextX, blk.y, blk.width, blk.height, chamber)) {
+        blk.x = nextX;
+      } else {
+        blk.vx = 0.0;
+      }
+
+      // Move Y + floor check
+      final nextY = blk.y + blk.vy * dt;
+      final footRow = ((nextY + blk.height) / kDungeonTileSize).floor();
+      final c0 = ((blk.x + 1.0) / kDungeonTileSize).floor();
+      final c1 = ((blk.x + blk.width - 1.0) / kDungeonTileSize).floor();
+      var landed = false;
+      for (var c = c0; c <= c1; c++) {
+        final t = chamber.effectiveTileAt(c, footRow);
+        if (t.isFullSolid || t.isOneWay) {
+          landed = true;
+          break;
+        }
+      }
+      if (landed && blk.vy >= 0.0) {
+        blk.y = footRow * kDungeonTileSize - blk.height;
+        blk.vy = 0.0;
+      } else {
+        blk.y = nextY;
+      }
+    }
+
+    // Check if any push block (or player) rests on a pressurePlate ('_')
+    if (!chamber.plateGateUnlocked) {
+      for (final blk in chamber.pushBlocks) {
+        final c = (blk.centerX / kDungeonTileSize).floor();
+        final r = ((blk.bottom - 2.0) / kDungeonTileSize).floor();
+        if (chamber.effectiveTileAt(c, r) == DungeonTileType.pressurePlate) {
+          chamber.plateGateUnlocked = true;
+          events.add(
+            DungeonPhysicsEvent(
+              kind: DungeonPhysicsEventKind.plateGateUnlocked,
+              x: blk.centerX,
+              y: blk.bottom,
+            ),
+          );
+          break;
+        }
+      }
+    }
+  }
+
+  void _checkWaystones(
+    DungeonPlayerPhysicsState player,
+    DungeonChamberRuntime chamber,
+    List<DungeonPhysicsEvent> events,
+  ) {
+    final c = (player.centerX / kDungeonTileSize).floor();
+    final r = (player.centerY / kDungeonTileSize).floor();
+    for (var dr = -1; dr <= 1; dr++) {
+      for (var dc = -1; dc <= 1; dc++) {
+        final tc = c + dc;
+        final tr = r + dr;
+        if (chamber.effectiveTileAt(tc, tr) == DungeonTileType.waystone) {
+          final key = '${tc}_$tr';
+          if (chamber.activatedWaystones.add(key)) {
+            player.lastSafeGroundX = tc * kDungeonTileSize + 2.0;
+            player.lastSafeGroundY = (tr + 1) * kDungeonTileSize - player.height;
+            events.add(
+              DungeonPhysicsEvent(
+                kind: DungeonPhysicsEventKind.waystoneLit,
+                x: (tc + 0.5) * kDungeonTileSize,
+                y: (tr + 0.5) * kDungeonTileSize,
+              ),
+            );
+          }
+          return;
+        }
+      }
+    }
+  }
+
+  /// Steps all 5 environmental trap types (`>`, `<`, `V`, `Y`, `R`, `E`) with
+  /// realistic gravity/pendulum motion, clear telegraphs, and knockback damage!
+  void _stepTraps(
+    double dt,
+    DungeonPlayerPhysicsState player,
+    DungeonChamberRuntime chamber,
+    List<DungeonPhysicsEvent> events,
+    bool hasStalwartWardCharm,
+    double worldTimeSec,
+  ) {
+    if (chamber.traps.isEmpty) return;
+    final pRect = player.hitbox;
+
+    for (final trap in chamber.traps) {
+      trap.timer += dt;
+
+      // 1. Wall Dart / Rifle-Slit Shooters (`>` / `<`): fire every 2.6s when player is in band
+      if (trap.kind == DungeonTileType.dartTrapRight ||
+          trap.kind == DungeonTileType.dartTrapLeft) {
+        final dir = trap.kind == DungeonTileType.dartTrapRight ? 1 : -1;
+        final cycle = (trap.timer + trap.phaseOffset) % 2.6;
+        if (cycle >= 2.52 && !trap.triggered) {
+          trap.triggered = true;
+          final distX = (player.centerX - trap.anchorX).abs();
+          if (distX <= 260.0) {
+            events.add(
+              DungeonPhysicsEvent(
+                kind: DungeonPhysicsEventKind.trapDartFired,
+                x: trap.anchorX + dir * 8.0,
+                y: trap.row * kDungeonTileSize + 8.0,
+                amount: dir,
+              ),
+            );
+          }
+        } else if (cycle < 1.0) {
+          trap.triggered = false;
+        }
+        continue;
+      }
+
+      // 2. Falling Stalactite / Loose Masonry (`Y`): shakes 0.38s then drops with gravity!
+      if (trap.kind == DungeonTileType.fallingStalactite) {
+        if (!trap.triggered && !trap.fallen) {
+          final dx = (player.centerX - trap.anchorX).abs();
+          final dy = player.y - trap.anchorY;
+          if (dx <= 26.0 && dy > 0.0 && dy <= 168.0) {
+            trap.triggered = true;
+            trap.shakeTimer = 0.38;
+          }
+        } else if (trap.triggered && !trap.fallen) {
+          if (trap.shakeTimer > 0.0) {
+            trap.shakeTimer = math.max(0.0, trap.shakeTimer - dt);
+          } else {
+            trap.fallingVy = math.min(460.0, trap.fallingVy + 920.0 * dt);
+            trap.fallingY += trap.fallingVy * dt;
+            final checkRow = ((trap.fallingY + 14.0) / kDungeonTileSize).floor();
+            if (chamber.isSolidAt(trap.col, checkRow)) {
+              trap.fallen = true;
+              events.add(
+                DungeonPhysicsEvent(
+                  kind: DungeonPhysicsEventKind.crumbleCollapsed,
+                  x: trap.anchorX,
+                  y: checkRow * kDungeonTileSize,
+                ),
+              );
+            }
+          }
+        }
+      }
+
+      // 3. Check live hazard hitbox overlap (Pendulum, Falling Stalactite, Spike Grate, Flame Vent)
+      final hz = trap.activeHazardRect(worldTimeSec);
+      if (hz != null && !player.isInvulnerable && pRect.overlaps(hz)) {
+        player.resolveHp = math.max(0, player.resolveHp - 1);
+        player.invulnTimer = hasStalwartWardCharm ? 1.45 : 0.95;
+        player.knockbackLockTimer = 0.20;
+        final pushDir = player.centerX >= hz.center.dx ? 1.0 : -1.0;
+        player.vx = pushDir * (hasStalwartWardCharm ? 105.0 : 155.0);
+        player.vy = -210.0;
+        player.meteorDiveActive = false;
+        if (trap.kind == DungeonTileType.fallingStalactite) {
+          trap.fallen = true;
+        }
+        events.add(
+          DungeonPhysicsEvent(
+            kind: DungeonPhysicsEventKind.hazardHit,
+            x: player.centerX,
+            y: player.centerY,
+            intensity: 1.0,
+          ),
+        );
       }
     }
   }

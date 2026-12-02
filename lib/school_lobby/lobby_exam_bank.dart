@@ -1713,6 +1713,146 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
     correctIndex: 2,
     xpReward: 15,
   ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_16',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] Which landmark Philippine law enacted in 1991 institutionalized local autonomy and devolved key basic services to provinces, cities, municipalities, and barangays?',
+    options: [
+      'Republic Act No. 7160 (Local Government Code of 1991)',
+      'Republic Act No. 9003 (Ecological Solid Waste Management Act)',
+      'Republic Act No. 1425 (Rizal Law)',
+      'Republic Act No. 8293 (Intellectual Property Code)',
+    ],
+    correctIndex: 0,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_17',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] Under the 1987 Constitution, what vote is required in both the House of Representatives and the Senate (voting separately) to override a Presidential veto on a bill?',
+    options: [
+      'A simple majority (50% + 1)',
+      'A two-thirds (2/3) vote of all members of each House',
+      'A unanimous 100% vote of the Senate only',
+      'Approval of the Cabinet Secretary',
+    ],
+    correctIndex: 1,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_18',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] Which independent constitutional commission audits all government revenues, receipts, and public expenditures to prevent misuse of public funds?',
+    options: [
+      'Commission on Elections (COMELEC)',
+      'Civil Service Commission (CSC)',
+      'Commission on Audit (COA)',
+      'Commission on Higher Education (CHED)',
+    ],
+    correctIndex: 2,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_19',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] Which constitutional office acts as the "Protector of the People" empowered to investigate and prosecute public officials accused of graft, corruption, or misconduct?',
+    options: [
+      'Office of the Ombudsman (Tanodbayan)',
+      'Department of Trade and Industry',
+      'National Economic and Development Authority',
+      'Bureau of Internal Revenue',
+    ],
+    correctIndex: 0,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_20',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] Which legal remedy protects a citizen from unlawful detention by ordering authorities to bring the detained person before a court to justify the legality of their arrest?',
+    options: [
+      'Writ of Execution',
+      'Writ of Garnishment',
+      'Writ of Attachment',
+      'Writ of Habeas Corpus',
+    ],
+    correctIndex: 3,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_21',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] What is the primary constitutional purpose of the Party-List System in the Philippine House of Representatives?',
+    options: [
+      'To appoint provincial governors without elections',
+      'To give marginalized and underrepresented sectors (such as labor, farmers, youth, and indigenous peoples) a voice in lawmaking',
+      'To replace the Philippine Senate entirely',
+      'To restrict voting solely to landowners',
+    ],
+    correctIndex: 1,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_22',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] Under Article IV of the 1987 Constitution, Philippine citizenship is primarily acquired at birth through blood relationship with a Filipino father or mother. This principle is called:',
+    options: [
+      'Jus Soli (Right of the Soil)',
+      'Jus Sanguinis (Right of Blood)',
+      'Naturalization by Decree',
+      'Diplomatic Immunity',
+    ],
+    correctIndex: 1,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_23',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] What power allows the Supreme Court to declare an executive order or legislative law unconstitutional when it violates the 1987 Constitution?',
+    options: [
+      'Police Power',
+      'Power of Taxation',
+      'Judicial Review',
+      'Executive Privilege',
+    ],
+    correctIndex: 2,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_24',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] In democratic governance, why are Civil Society Organizations (CSOs) and Non-Governmental Organizations (NGOs) vital partners of the state?',
+    options: [
+      'They replace the police and military forces',
+      'They are exempt from following national laws',
+      'They only exist to collect mandatory taxes',
+      'They empower citizen participation, advocate public welfare, and monitor government accountability',
+    ],
+    correctIndex: 3,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'pgp_t1_25',
+    subject: 'PGP',
+    question:
+        '[PGP Governance Review] Under Article V of the 1987 Constitution, which statement accurately describes the right of suffrage (voting) in the Philippines?',
+    options: [
+      'It may be exercised by all Filipino citizens at least 18 years old who meet residency requirements, without literacy or property qualifications',
+      'Only college graduates and property owners may vote',
+      'Voters must pass a paid entrance exam before election day',
+      'Voting is restricted exclusively to citizens living in Metro Manila',
+    ],
+    correctIndex: 0,
+    xpReward: 15,
+  ),
 
   // ===========================================================================
   // 7. UCSP Summative 1.docx & Remedial.docx (30 Items — Subject: UCSP)
@@ -2395,6 +2535,202 @@ const List<MiniQuizQuestion> kAuthenticExamQuestionBank = [
       'Industrialism',
     ],
     correctIndex: 1,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_07',
+    subject: 'PHILO',
+    question:
+        'In doing philosophy, how does a "holistic perspective" differ from a "partial point of view"?',
+    options: [
+      'A holistic perspective examines the larger picture and interconnected factors before forming a judgment, whereas a partial view focuses on only one isolated aspect',
+      'A holistic perspective ignores evidence and relies solely on rumors',
+      'A partial point of view always considers every stakeholder in society',
+      'Holistic and partial viewpoints mean the exact same thing',
+    ],
+    correctIndex: 0,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_08',
+    subject: 'PHILO',
+    question:
+        'Which branch of philosophy specifically investigates the nature, sources, scope, and validity of human knowledge and justified belief?',
+    options: [
+      'Aesthetics',
+      'Epistemology',
+      'Metaphysics',
+      'Political Philosophy',
+    ],
+    correctIndex: 1,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_09',
+    subject: 'PHILO',
+    question:
+        'A classmate insists, "Everyone in our batch believes this unverified rumor, so it must be true!" Which informal fallacy is being committed?',
+    options: [
+      'Argumentum ad Populum (Appeal to the Bandwagon/Majority)',
+      'Argumentum ad Misericordiam (Appeal to Pity)',
+      'Hasty Generalization',
+      'Equivocation',
+    ],
+    correctIndex: 0,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_10',
+    subject: 'PHILO',
+    question:
+        'Distorting or exaggerating an opponent\'s argument into a weaker, easier-to-attack version instead of addressing their actual position is called:',
+    options: [
+      'Red Herring',
+      'Appeal to Authority',
+      'Straw Man Fallacy',
+      'Circular Reasoning',
+    ],
+    correctIndex: 2,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_11',
+    subject: 'PHILO',
+    question:
+        'In the philosophy of the human person as an "embodied spirit," what does the concept of transcendence mean?',
+    options: [
+      'Completely abandoning one\'s physical body while alive',
+      'The human capacity to go beyond current physical, social, or personal limitations through reflection, effort, and moral growth',
+      'Refusing to interact with other human beings',
+      'Accepting that human beings can never improve or learn',
+    ],
+    correctIndex: 1,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_12',
+    subject: 'PHILO',
+    question:
+        'Which pair of virtues is emphasized in environmental ethics to guide responsible use of natural resources without wastefulness?',
+    options: [
+      'Greed and Indifference',
+      'Prudence and Frugality',
+      'Luxury and Extravagance',
+      'Apathy and Exploitation',
+    ],
+    correctIndex: 1,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_13',
+    subject: 'PHILO',
+    question:
+        'What is the difference between a verified "truth/fact" and an "opinion" in critical thinking?',
+    options: [
+      'Truth is supported by objective, verifiable evidence and logical coherence, whereas an opinion expresses personal belief, preference, or interpretation',
+      'An opinion is always scientifically proven while truth is a guess',
+      'Truth depends entirely on who speaks the loudest',
+      'Opinions can never be discussed in philosophy',
+    ],
+    correctIndex: 0,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_14',
+    subject: 'PHILO',
+    question:
+        'In Immanuel Kant\'s moral philosophy (deontology), how should every human person always be treated?',
+    options: [
+      'Merely as a tool to maximize profit',
+      'Only according to their social class or wealth',
+      'Always as an end in themselves with inherent dignity, never merely as a means to an end',
+      'Based solely on whether they agree with our opinions',
+    ],
+    correctIndex: 2,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_15',
+    subject: 'PHILO',
+    question:
+        'Which quality of intersubjectivity allows a person to genuinely step into another person\'s perspective and understand their feelings without dismissing their lived experience?',
+    options: [
+      'Alienation',
+      'Objectification',
+      'Prejudice',
+      'Empathy',
+    ],
+    correctIndex: 3,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_16',
+    subject: 'PHILO',
+    question:
+        'In Filipino philosophy and psychology (Sikolohiyang Pilipino), what does the core concept of "Kapwa" signify?',
+    options: [
+      'A shared inner identity recognizing the other person as an equal fellow human being, not a separate "outsider"',
+      'Strict isolation from one\'s community and neighbors',
+      'Competing against classmates at any cost',
+      'Judging strangers strictly by material possessions',
+    ],
+    correctIndex: 0,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_17',
+    subject: 'PHILO',
+    question:
+        'According to Aristotle\'s virtue ethics ("Golden Mean"), moral virtue is best cultivated by:',
+    options: [
+      'Choosing the extreme of excess in every situation',
+      'Practicing balanced, rational habits between excess and deficiency until good character becomes second nature',
+      'Avoiding all decisions throughout life',
+      'Following impulses without reflection',
+    ],
+    correctIndex: 1,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_18',
+    subject: 'PHILO',
+    question:
+        'In Martin Heidegger\'s existential philosophy, how does acknowledging our mortality ("Being-toward-death") positively shape human life?',
+    options: [
+      'It encourages despair and giving up on goals',
+      'It proves that choices have no meaning whatsoever',
+      'It awakens authenticity, urging us to value finite time and commit to meaningful choices and relationships',
+      'It teaches people to ignore the present moment',
+    ],
+    correctIndex: 2,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_19',
+    subject: 'PHILO',
+    question:
+        'Which type of human society relies primarily on digital information networks, knowledge work, and service industries rather than purely manual farming or factory assembly?',
+    options: [
+      'Hunting and Gathering Society',
+      'Pastoral Society',
+      'Feudal Agrarian Society',
+      'Post-Industrial / Virtual Information Society',
+    ],
+    correctIndex: 3,
+    xpReward: 15,
+  ),
+  MiniQuizQuestion(
+    id: 'philo_20',
+    subject: 'PHILO',
+    question:
+        'Which method of philosophizing uses a structured back-and-forth questioning dialogue to uncover contradictions in assumptions and arrive at clearer definitions?',
+    options: [
+      'Socratic Method (Dialectic)',
+      'Blind Dogmatism',
+      'Statistical Polling',
+      'Trial by Ordeal',
+    ],
+    correctIndex: 0,
     xpReward: 15,
   ),
 ];

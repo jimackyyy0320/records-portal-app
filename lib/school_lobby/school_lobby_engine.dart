@@ -840,7 +840,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
             -12, -8, kLobbyWorldWidth + 24, kLobbyWorldHeight + 24),
         const Radius.circular(16),
       ),
-      Paint()..color = Colors.black.withOpacity(0.65),
+      Paint()..color = Colors.black.withValues(alpha: 0.65),
     );
 
     // 1. Tile the room floor cleanly with a harmonized warm campus palette across all 9 rooms!
@@ -1342,14 +1342,14 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         z.center,
         z.radius * (0.94 + 0.06 * pulse),
         Paint()
-          ..color = ringColor.withOpacity(0.14 + 0.08 * pulse)
+          ..color = ringColor.withValues(alpha: 0.14 + 0.08 * pulse)
           ..style = PaintingStyle.fill,
       );
       canvas.drawCircle(
         z.center,
         z.radius * (0.94 + 0.06 * pulse),
         Paint()
-          ..color = ringColor.withOpacity(0.75)
+          ..color = ringColor.withValues(alpha: 0.75)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.2,
       );
@@ -1682,7 +1682,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     );
     canvas.drawRRect(
       pill,
-      Paint()..color = const Color(0xFF065F46).withOpacity(0.92),
+      Paint()..color = const Color(0xFF065F46).withValues(alpha: 0.92),
     );
     tp.paint(
       canvas,
@@ -1719,12 +1719,12 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     );
     canvas.drawRRect(
       rect,
-      Paint()..color = const Color(0xFF0F172A).withOpacity(0.84),
+      Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.84),
     );
     canvas.drawRRect(
       rect,
       Paint()
-        ..color = color.withOpacity(0.90)
+        ..color = color.withValues(alpha: 0.90)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4,
     );
@@ -1739,7 +1739,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     if (activePath.isNotEmpty) {
       final points = <Offset>[playerPos, ...activePath];
       final linePaint = Paint()
-        ..color = const Color(0xFFFACC15).withOpacity(0.75)
+        ..color = const Color(0xFFFACC15).withValues(alpha: 0.75)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3.2
         ..strokeCap = StrokeCap.round;
@@ -1770,7 +1770,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         goal,
         12.0 + 5.0 * pulse,
         Paint()
-          ..color = const Color(0xFFFACC15).withOpacity(0.85)
+          ..color = const Color(0xFFFACC15).withValues(alpha: 0.85)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.4,
       );
@@ -1783,7 +1783,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         tapPulseTarget!,
         radius,
         Paint()
-          ..color = const Color(0xFFFACC15).withOpacity(0.85 * alpha)
+          ..color = const Color(0xFFFACC15).withValues(alpha: 0.85 * alpha)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.4,
       );
@@ -1944,7 +1944,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         height: 12 + 2 * pulse,
       ),
       Paint()
-        ..color = ringColor.withOpacity(0.28 + 0.14 * pulse)
+        ..color = ringColor.withValues(alpha: 0.28 + 0.14 * pulse)
         ..style = PaintingStyle.fill,
     );
 
@@ -2463,12 +2463,12 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       canvas.drawOval(
         Rect.fromCenter(
             center: Offset(pos.dx, pos.dy + 4), width: 52, height: 22),
-        Paint()..color = subjectColor.withOpacity(0.42),
+        Paint()..color = subjectColor.withValues(alpha: 0.42),
       );
     }
     canvas.drawOval(
       Rect.fromCenter(center: Offset(pos.dx, pos.dy + 5), width: 42, height: 14),
-      Paint()..color = Colors.black.withOpacity(0.45),
+      Paint()..color = Colors.black.withValues(alpha: 0.45),
     );
 
     final chestRect =
@@ -3202,11 +3202,11 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     // Drop shadow
     canvas.drawRRect(
       bubbleRect.shift(const Offset(0, 2)),
-      Paint()..color = Colors.black.withOpacity(0.35),
+      Paint()..color = Colors.black.withValues(alpha: 0.35),
     );
 
     // Cloud fill & border
-    final fillPaint = Paint()..color = const Color(0xFFF8FAFC).withOpacity(0.96);
+    final fillPaint = Paint()..color = const Color(0xFFF8FAFC).withValues(alpha: 0.96);
     final borderPaint = Paint()
       ..color =
           isHighlighted ? const Color(0xFF0284C7) : const Color(0xFF64748B)
@@ -3297,14 +3297,14 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
 
     canvas.drawRRect(
       plateRect,
-      Paint()..color = const Color(0xFF0F172A).withOpacity(0.84),
+      Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.84),
     );
     canvas.drawRRect(
       plateRect,
       Paint()
         ..color = isGoldTag
-            ? const Color(0xFFFACC15).withOpacity(0.9)
-            : const Color(0xFF38BDF8).withOpacity(0.75)
+            ? const Color(0xFFFACC15).withValues(alpha: 0.9)
+            : const Color(0xFF38BDF8).withValues(alpha: 0.75)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2,
     );

@@ -203,42 +203,771 @@ class DungeonPixelfxSheetCache {
       fps: 18.0,
       loop: false,
     ),
+    // ── 12 New Overhaul pixelfx VFX Sprite Sheets ──
+    'explosion_cannon': PixelfxSheetSpec(
+      key: 'explosion_cannon',
+      assetPath: 'assets/school_lobby/dungeon_sprites/explosion_cannon.png',
+      frames: 25,
+      frameWidth: 224,
+      frameHeight: 200,
+      pivotX: 112.0,
+      pivotY: 100.0,
+      columns: 5,
+      fps: 14.0,
+      loop: false,
+    ),
+    'smoke_blink': PixelfxSheetSpec(
+      key: 'smoke_blink',
+      assetPath: 'assets/school_lobby/dungeon_sprites/smoke_blink.png',
+      frames: 23,
+      frameWidth: 112,
+      frameHeight: 92,
+      pivotX: 56.0,
+      pivotY: 80.0,
+      columns: 5,
+      fps: 14.0,
+      loop: false,
+    ),
+    'aura_rally': PixelfxSheetSpec(
+      key: 'aura_rally',
+      assetPath: 'assets/school_lobby/dungeon_sprites/aura_rally.png',
+      frames: 36,
+      frameWidth: 256,
+      frameHeight: 136,
+      pivotX: 128.0,
+      pivotY: 104.0,
+      columns: 5,
+      fps: 12.0,
+      loop: false,
+    ),
+    'slam_quake': PixelfxSheetSpec(
+      key: 'slam_quake',
+      assetPath: 'assets/school_lobby/dungeon_sprites/slam_quake.png',
+      frames: 23,
+      frameWidth: 176,
+      frameHeight: 80,
+      pivotX: 88.0,
+      pivotY: 60.0,
+      columns: 4,
+      fps: 14.0,
+      loop: false,
+    ),
+    'waystone_beam': PixelfxSheetSpec(
+      key: 'waystone_beam',
+      assetPath: 'assets/school_lobby/dungeon_sprites/waystone_beam.png',
+      frames: 43,
+      frameWidth: 192,
+      frameHeight: 232,
+      pivotX: 96.0,
+      pivotY: 204.0,
+      columns: 8,
+      fps: 12.0,
+      loop: false,
+    ),
+    'rune_unlock': PixelfxSheetSpec(
+      key: 'rune_unlock',
+      assetPath: 'assets/school_lobby/dungeon_sprites/rune_unlock.png',
+      frames: 26,
+      frameWidth: 208,
+      frameHeight: 150,
+      pivotX: 104.0,
+      pivotY: 124.0,
+      columns: 5,
+      fps: 14.0,
+      loop: false,
+    ),
+    'ambush_seal': PixelfxSheetSpec(
+      key: 'ambush_seal',
+      assetPath: 'assets/school_lobby/dungeon_sprites/ambush_seal.png',
+      frames: 47,
+      frameWidth: 208,
+      frameHeight: 150,
+      pivotX: 104.0,
+      pivotY: 122.0,
+      columns: 6,
+      fps: 12.0,
+      loop: false,
+    ),
+    'boss_phase': PixelfxSheetSpec(
+      key: 'boss_phase',
+      assetPath: 'assets/school_lobby/dungeon_sprites/boss_phase.png',
+      frames: 28,
+      frameWidth: 288,
+      frameHeight: 156,
+      pivotX: 144.0,
+      pivotY: 124.0,
+      columns: 4,
+      fps: 14.0,
+      loop: false,
+    ),
+    'torch_flame': PixelfxSheetSpec(
+      key: 'torch_flame',
+      assetPath: 'assets/school_lobby/dungeon_sprites/torch_flame.png',
+      frames: 28,
+      frameWidth: 72,
+      frameHeight: 120,
+      pivotX: 36.0,
+      pivotY: 94.0,
+      columns: 7,
+      fps: 14.0,
+      loop: true,
+    ),
+    'pickup_glint': PixelfxSheetSpec(
+      key: 'pickup_glint',
+      assetPath: 'assets/school_lobby/dungeon_sprites/pickup_glint.png',
+      frames: 23,
+      frameWidth: 112,
+      frameHeight: 108,
+      pivotX: 56.0,
+      pivotY: 94.0,
+      columns: 5,
+      fps: 16.0,
+      loop: false,
+    ),
+    'trap_flame_vent': PixelfxSheetSpec(
+      key: 'trap_flame_vent',
+      assetPath: 'assets/school_lobby/dungeon_sprites/trap_flame_vent.png',
+      frames: 28,
+      frameWidth: 120,
+      frameHeight: 152,
+      pivotX: 60.0,
+      pivotY: 136.0,
+      columns: 6,
+      fps: 14.0,
+      loop: true,
+    ),
+    'arrow_burst': PixelfxSheetSpec(
+      key: 'arrow_burst',
+      assetPath: 'assets/school_lobby/dungeon_sprites/arrow_burst.png',
+      frames: 10,
+      frameWidth: 112,
+      frameHeight: 32,
+      pivotX: 92.0,
+      pivotY: 16.0,
+      columns: 2,
+      fps: 16.0,
+      loop: true,
+    ),
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  EXPORTED CUSTOM CHARACTER & ENEMY SPRITE SHEETS (`Characters/` -> PNG)
+    // ═══════════════════════════════════════════════════════════════════════
+    'char_lapu_lapu_idle': PixelfxSheetSpec(
+      key: 'char_lapu_lapu_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/lapu_lapu_idle.png',
+      frames: 1,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_lapu_lapu_attack': PixelfxSheetSpec(
+      key: 'char_lapu_lapu_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/lapu_lapu_attack.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_magellan_idle': PixelfxSheetSpec(
+      key: 'char_magellan_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/magellan_idle.png',
+      frames: 1,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_magellan_attack1': PixelfxSheetSpec(
+      key: 'char_magellan_attack1',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/magellan_attack1.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_magellan_dash': PixelfxSheetSpec(
+      key: 'char_magellan_dash',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/magellan_dash.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 11.0,
+      loop: false,
+    ),
+    'char_magellan_ranged': PixelfxSheetSpec(
+      key: 'char_magellan_ranged',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/magellan_ranged.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_samurai_boss_idle': PixelfxSheetSpec(
+      key: 'char_samurai_boss_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/samurai_boss_idle.png',
+      frames: 1,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_samurai_boss_attack1': PixelfxSheetSpec(
+      key: 'char_samurai_boss_attack1',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/samurai_boss_attack1.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 11.0,
+      loop: false,
+    ),
+    'char_samurai_boss_attack2': PixelfxSheetSpec(
+      key: 'char_samurai_boss_attack2',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/samurai_boss_attack2.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 11.0,
+      loop: false,
+    ),
+    'char_samurai_boss_attack3': PixelfxSheetSpec(
+      key: 'char_samurai_boss_attack3',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/samurai_boss_attack3.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 11.0,
+      loop: false,
+    ),
+    'char_samurai_boss_attack4': PixelfxSheetSpec(
+      key: 'char_samurai_boss_attack4',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/samurai_boss_attack4.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 112,
+      pivotX: 56.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 11.0,
+      loop: false,
+    ),
+    'char_tribe_warrior_idle': PixelfxSheetSpec(
+      key: 'char_tribe_warrior_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/tribe_warrior_idle.png',
+      frames: 1,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_tribe_warrior_attack': PixelfxSheetSpec(
+      key: 'char_tribe_warrior_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/tribe_warrior_attack.png',
+      frames: 4,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_tribe_archer_idle': PixelfxSheetSpec(
+      key: 'char_tribe_archer_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/tribe_archer_idle.png',
+      frames: 1,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_tribe_archer_attack': PixelfxSheetSpec(
+      key: 'char_tribe_archer_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/tribe_archer_attack.png',
+      frames: 4,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_tribe_hound_idle': PixelfxSheetSpec(
+      key: 'char_tribe_hound_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/tribe_hound_idle.png',
+      frames: 1,
+      frameWidth: 96,
+      frameHeight: 72,
+      pivotX: 48.0,
+      pivotY: 71.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_tribe_hound_attack': PixelfxSheetSpec(
+      key: 'char_tribe_hound_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/tribe_hound_attack.png',
+      frames: 4,
+      frameWidth: 96,
+      frameHeight: 72,
+      pivotX: 48.0,
+      pivotY: 71.0,
+      columns: 4,
+      fps: 12.0,
+      loop: false,
+    ),
+    'char_spanish_swordsman_idle': PixelfxSheetSpec(
+      key: 'char_spanish_swordsman_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/spanish_swordsman_idle.png',
+      frames: 1,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_spanish_swordsman_attack': PixelfxSheetSpec(
+      key: 'char_spanish_swordsman_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/spanish_swordsman_attack.png',
+      frames: 4,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_spanish_gunman_idle': PixelfxSheetSpec(
+      key: 'char_spanish_gunman_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/spanish_gunman_idle.png',
+      frames: 1,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_spanish_gunman_attack': PixelfxSheetSpec(
+      key: 'char_spanish_gunman_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/spanish_gunman_attack.png',
+      frames: 4,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_spanish_horseman_idle': PixelfxSheetSpec(
+      key: 'char_spanish_horseman_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/spanish_horseman_idle.png',
+      frames: 1,
+      frameWidth: 128,
+      frameHeight: 112,
+      pivotX: 64.0,
+      pivotY: 111.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_spanish_horseman_attack': PixelfxSheetSpec(
+      key: 'char_spanish_horseman_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/spanish_horseman_attack.png',
+      frames: 4,
+      frameWidth: 128,
+      frameHeight: 112,
+      pivotX: 64.0,
+      pivotY: 111.0,
+      columns: 4,
+      fps: 12.0,
+      loop: false,
+    ),
+    'char_spanish_cannon_idle': PixelfxSheetSpec(
+      key: 'char_spanish_cannon_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/spanish_cannon_idle.png',
+      frames: 1,
+      frameWidth: 128,
+      frameHeight: 96,
+      pivotX: 64.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_spanish_cannon_attack': PixelfxSheetSpec(
+      key: 'char_spanish_cannon_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/spanish_cannon_attack.png',
+      frames: 4,
+      frameWidth: 128,
+      frameHeight: 96,
+      pivotX: 64.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 9.0,
+      loop: false,
+    ),
+    'char_japanese_archer_idle': PixelfxSheetSpec(
+      key: 'char_japanese_archer_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/japanese_archer_idle.png',
+      frames: 1,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_japanese_archer_attack': PixelfxSheetSpec(
+      key: 'char_japanese_archer_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/japanese_archer_attack.png',
+      frames: 4,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_japanese_kimono_idle': PixelfxSheetSpec(
+      key: 'char_japanese_kimono_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/japanese_kimono_idle.png',
+      frames: 1,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_japanese_kimono_attack': PixelfxSheetSpec(
+      key: 'char_japanese_kimono_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/japanese_kimono_attack.png',
+      frames: 4,
+      frameWidth: 96,
+      frameHeight: 96,
+      pivotX: 48.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 12.0,
+      loop: false,
+    ),
+    'char_japanese_sumo_idle': PixelfxSheetSpec(
+      key: 'char_japanese_sumo_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/japanese_sumo_idle.png',
+      frames: 1,
+      frameWidth: 112,
+      frameHeight: 96,
+      pivotX: 56.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_japanese_sumo_attack': PixelfxSheetSpec(
+      key: 'char_japanese_sumo_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/japanese_sumo_attack.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 96,
+      pivotX: 56.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
+    'char_japanese_sumo2_idle': PixelfxSheetSpec(
+      key: 'char_japanese_sumo2_idle',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/japanese_sumo2_idle.png',
+      frames: 1,
+      frameWidth: 112,
+      frameHeight: 96,
+      pivotX: 56.0,
+      pivotY: 95.0,
+      columns: 1,
+      fps: 1.0,
+      loop: true,
+    ),
+    'char_japanese_sumo2_attack': PixelfxSheetSpec(
+      key: 'char_japanese_sumo2_attack',
+      assetPath: 'assets/school_lobby/dungeon_sprites/characters/japanese_sumo2_attack.png',
+      frames: 4,
+      frameWidth: 112,
+      frameHeight: 96,
+      pivotX: 56.0,
+      pivotY: 95.0,
+      columns: 4,
+      fps: 10.0,
+      loop: false,
+    ),
   };
 
+  /// Always-loaded core combat, critter, ambient, and Story Journal portrait sheets
+  /// (~14.8 MB uncompressed RGBA total vs ~55.4 MB for all 57 sheets).
+  static const Set<String> kCoreVfxKeys = <String>{
+    // Core melee, combat, movement & ambient VFX
+    'sword_slash',
+    'double_slash',
+    'heavy_cleave',
+    'spin_slash',
+    'thrust',
+    'crit_hit',
+    'parry',
+    'slam_quake',
+    'pickup_glint',
+    'smoke_blink',
+    'torch_flame',
+    'arrow_burst',
+    // Lightweight ambient critters (0.16–0.40 MB each)
+    'bat',
+    'wisp',
+    'eyeball',
+    'ghost',
+    // Tiny 1-frame Story Journal boss portraits (~0.05 MB each)
+    'char_lapu_lapu_idle',
+    'char_magellan_idle',
+    'char_samurai_boss_idle',
+  };
+
+  /// Returns the exact custom character/boss sprite sheets needed for [actNumber] (1..7).
+  static Set<String> characterKeysForAct(int actNumber) {
+    switch (actNumber) {
+      case 1:
+        return const <String>{
+          'char_tribe_warrior_idle',
+          'char_tribe_warrior_attack',
+          'char_tribe_archer_idle',
+          'char_tribe_archer_attack',
+          'char_tribe_hound_idle',
+          'char_tribe_hound_attack',
+          'char_lapu_lapu_idle',
+          'char_lapu_lapu_attack',
+        };
+      case 2:
+        return const <String>{
+          'char_spanish_swordsman_idle',
+          'char_spanish_swordsman_attack',
+          'char_spanish_gunman_idle',
+          'char_spanish_gunman_attack',
+          'char_spanish_horseman_idle',
+          'char_spanish_horseman_attack',
+          'char_spanish_cannon_idle',
+          'char_spanish_cannon_attack',
+          'char_magellan_idle',
+          'char_magellan_attack1',
+          'char_magellan_dash',
+          'char_magellan_ranged',
+        };
+      case 3:
+        return const <String>{
+          'char_spanish_swordsman_idle',
+          'char_spanish_swordsman_attack',
+          'char_spanish_gunman_idle',
+          'char_spanish_gunman_attack',
+          'char_spanish_horseman_idle',
+          'char_spanish_horseman_attack',
+        };
+      case 4:
+      case 6:
+        return const <String>{};
+      case 5:
+        return const <String>{
+          'char_japanese_kimono_idle',
+          'char_japanese_kimono_attack',
+          'char_japanese_archer_idle',
+          'char_japanese_archer_attack',
+          'char_japanese_sumo_idle',
+          'char_japanese_sumo_attack',
+          'char_japanese_sumo2_idle',
+          'char_japanese_sumo2_attack',
+          'char_samurai_boss_idle',
+          'char_samurai_boss_attack1',
+          'char_samurai_boss_attack2',
+          'char_samurai_boss_attack3',
+          'char_samurai_boss_attack4',
+          'char_spanish_cannon_idle',
+          'char_spanish_cannon_attack',
+        };
+      case 7:
+        return const <String>{
+          'char_spanish_horseman_idle',
+          'char_spanish_horseman_attack',
+          'char_spanish_cannon_idle',
+          'char_spanish_cannon_attack',
+          'char_japanese_kimono_idle',
+          'char_japanese_kimono_attack',
+          'char_japanese_archer_idle',
+          'char_japanese_archer_attack',
+          'char_japanese_sumo2_idle',
+          'char_japanese_sumo2_attack',
+        };
+      default:
+        return const <String>{};
+    }
+  }
+
   final Map<String, ui.Image> _images = <String, ui.Image>{};
+  Set<String> _desiredKeys = <String>{};
+  int _loadEpoch = 0;
   Future<void>? _preloadFuture;
 
   ui.Image? getImage(String key) => _images[key];
   PixelfxSheetSpec? specFor(String key) => kSpecs[key];
 
   bool get isReady => _images.length == kSpecs.length;
+  int get loadedCount => _images.length;
+  Set<String> get loadedKeys => Set<String>.unmodifiable(_images.keys);
 
   /// Allows deterministic injection in widget/unit tests.
   void injectForTest(String key, ui.Image image) {
     _images[key] = image;
   }
 
-  /// Decodes all 8 `pixelfx` sprite sheets once into GPU-ready [ui.Image] textures.
-  Future<void> preloadAll() {
-    if (isReady) return Future<void>.value();
-    return _preloadFuture ??= _doPreload();
+  /// Releases all decoded GPU [ui.Image] textures (e.g. when exiting Story Mode)
+  /// to immediately reclaim uncompressed RGBA VRAM on 2-3 GB Android phones.
+  void disposeAll() {
+    _loadEpoch++;
+    _desiredKeys.clear();
+    for (final img in _images.values) {
+      try {
+        img.dispose();
+      } catch (_) {}
+    }
+    _images.clear();
+    _preloadFuture = null;
   }
 
-  Future<void> _doPreload() async {
-    for (final entry in kSpecs.entries) {
-      if (_images.containsKey(entry.key)) continue;
-      try {
-        final data = await rootBundle.load(entry.value.assetPath);
-        final bytes = data.buffer.asUint8List();
-        if (bytes.isEmpty) continue;
-        final codec = await ui.instantiateImageCodec(bytes);
-        final frame = await codec.getNextFrame();
-        _images[entry.key] = frame.image;
-      } catch (_) {
-        // Safe fallback in headless tests or missing asset environments.
+  /// Decodes all core combat/ambient VFX sheets (`kCoreVfxKeys`) without evicting
+  /// any currently active Act character sheets.
+  Future<void> preloadCoreVfx() async {
+    final epoch = _loadEpoch;
+    _desiredKeys.addAll(kCoreVfxKeys);
+    await _decodeKeys(kCoreVfxKeys, epoch);
+  }
+
+  /// Lazily decodes only [kCoreVfxKeys] + the character sheets for [actNumber] +
+  /// room-specific heavy VFX keys in [extraVfxKeys], evicting and disposing textures
+  /// from other Acts/rooms to keep peak in-dungeon VRAM around ~15-24 MB instead of ~55 MB.
+  Future<void> preloadForAct(
+    int actNumber, {
+    Set<String> extraVfxKeys = const <String>{},
+  }) async {
+    final needed = <String>{
+      ...kCoreVfxKeys,
+      ...characterKeysForAct(actNumber),
+      ...extraVfxKeys.where(kSpecs.containsKey),
+    };
+    final epoch = ++_loadEpoch;
+    _desiredKeys = needed;
+    _preloadFuture = null;
+
+    // Immediately evict and dispose sheets no longer needed by this Act/chamber.
+    final staleKeys = _images.keys.where((k) => !needed.contains(k)).toList();
+    for (final key in staleKeys) {
+      final img = _images.remove(key);
+      if (img != null) {
+        try {
+          img.dispose();
+        } catch (_) {}
       }
     }
-    _preloadFuture = null;
+
+    await _decodeKeys(needed, epoch);
+  }
+
+  /// Decodes all `pixelfx` & character sprite sheets once into GPU-ready [ui.Image] textures.
+  /// Retained for full-cache preload callers and `test/widget_test.dart` coverage.
+  Future<void> preloadAll() {
+    if (isReady) return Future<void>.value();
+    if (_preloadFuture != null) return _preloadFuture!;
+    final epoch = ++_loadEpoch;
+    _desiredKeys = kSpecs.keys.toSet();
+    final future = _decodeKeys(kSpecs.keys, epoch).whenComplete(() {
+      if (_loadEpoch == epoch) {
+        _preloadFuture = null;
+      }
+    });
+    _preloadFuture = future;
+    return future;
+  }
+
+  Future<void> _decodeKeys(Iterable<String> keys, int epoch) async {
+    for (final key in keys) {
+      if (epoch != _loadEpoch) return;
+      if (_images.containsKey(key)) continue;
+      final spec = kSpecs[key];
+      if (spec == null) continue;
+      ui.Codec? codec;
+      try {
+        final data = await rootBundle.load(spec.assetPath);
+        if (epoch != _loadEpoch || !_desiredKeys.contains(key)) return;
+        final bytes = data.buffer.asUint8List();
+        if (bytes.isEmpty) continue;
+        codec = await ui.instantiateImageCodec(bytes);
+        final frame = await codec.getNextFrame();
+        if (epoch != _loadEpoch ||
+            !_desiredKeys.contains(key) ||
+            _images.containsKey(key)) {
+          try {
+            frame.image.dispose();
+          } catch (_) {}
+          continue;
+        }
+        _images[key] = frame.image;
+      } catch (_) {
+        // Safe fallback in headless tests or missing asset environments.
+      } finally {
+        codec?.dispose();
+      }
+    }
   }
 
   /// Draws a single frame from a loaded `pixelfx` sprite sheet anchored at `(worldX, worldY)`
@@ -282,7 +1011,7 @@ class DungeonPixelfxSheetCache {
           : null;
 
     canvas.save();
-    canvas.translate(worldX, worldY);
+    canvas.translate(worldX.roundToDouble(), worldY.roundToDouble());
     if (rotationRad != 0.0) {
       canvas.rotate(rotationRad);
     }
@@ -338,17 +1067,20 @@ class DungeonEnemySpritePainter {
       canvas.drawLine(hb.center, e.aimTelegraphEnd!, _stroke);
     }
 
-    // 2. Stepped contact shadow underneath grounded & low-hovering characters
+    // 2. Stepped contact shadow underneath grounded & low-hovering characters (pixel-snapped!)
     SpriteCastEngine.drawSteppedContactShadow(
       canvas,
       Rect.fromCenter(
-        center: Offset(hb.center.dx, hb.bottom + (e.isFlying ? 6.0 : 0.5)),
-        width: hb.width * (e.isFlying ? 0.72 : 1.05),
-        height: e.isBoss ? 4.2 : 3.2,
+        center: Offset(
+          hb.center.dx.roundToDouble(),
+          (hb.bottom + (e.isFlying ? 6.0 : 0.5)).roundToDouble(),
+        ),
+        width: hb.width * (e.isFlying ? 0.72 : 1.08),
+        height: e.isBoss ? 4.4 : 3.2,
       ),
       castDx: 1.5,
       castDy: 1.0,
-      strength: e.isFlying ? 0.38 : 0.72,
+      strength: e.isFlying ? 0.38 : 0.76,
       oval: true,
     );
 
@@ -384,7 +1116,21 @@ class DungeonEnemySpritePainter {
       _paintBossPhaseAura(canvas, e, worldTimeSec, cache);
     }
 
-    // 5. Dispatch to bespoke character anatomy for all 22 archetypes!
+    // 5. Try Custom `Characters/` PNG Sprite Sheet first (falls back cleanly to procedural!)
+    final drewCustomSprite = _tryPaintCustomCharacterSheet(
+      canvas: canvas,
+      e: e,
+      cache: cache,
+      worldTimeSec: worldTimeSec,
+      isWindup: isWindup,
+      isAttack: isAttack,
+      isFlashing: isFlashing,
+      stride: stride,
+      breathe: breathe,
+    );
+
+    if (!drewCustomSprite) {
+    // 5b. Procedural pixel-art fallback anatomy for archetypes without custom PNGs or headless tests
     switch (e.archetypeId) {
       case 'barangay_scout':
         _paintBarangayScout(rig, e, stride, breathe, crouch, isWindup, isAttack);
@@ -410,11 +1156,20 @@ class DungeonEnemySpritePainter {
       case 'malolos_swordsman':
         _paintMalolosSwordsman(rig, e, stride, crouch, isWindup, isAttack, worldTimeSec);
         break;
+      case 'crypt_grenadier':
+        _paintCryptGrenadier(rig, e, stride, crouch, isWindup, isAttack, worldTimeSec);
+        break;
+      case 'tercio_banner_guard':
+        _paintTercioBannerGuard(rig, e, stride, crouch, isWindup, isAttack, worldTimeSec);
+        break;
       case 'tribunal_acolyte':
         _paintTribunalAcolyte(canvas, rig, e, worldTimeSec, isWindup, isAttack, cache);
         break;
       case 'deco_automaton':
         _paintDecoAutomaton(rig, e, stride, crouch, isWindup, isAttack, worldTimeSec);
+        break;
+      case 'clockwork_assassin':
+        _paintClockworkAssassin(rig, e, stride, crouch, isWindup, isAttack, worldTimeSec);
         break;
       case 'skybridge_sniper':
         _paintSkybridgeSniper(rig, e, stride, crouch, isWindup, isAttack, worldTimeSec);
@@ -472,9 +1227,170 @@ class DungeonEnemySpritePainter {
         _paintBarangayScout(rig, e, stride, breathe, crouch, isWindup, isAttack);
         break;
     }
+    }
 
     // 6. Crisp telegraph glint & staggered Counter-Break stars + compact HP bar
     _paintEntityStatusOverlays(canvas, e, worldTimeSec);
+  }
+
+  /// Resolves and paints custom exported `Characters/` transparent PNG sprite sheets
+  /// with crisp nearest-neighbor filtering, multi-attack boss selection, hit-flash,
+  /// walk bob, and bottom-baseline foot alignment!
+  static bool _tryPaintCustomCharacterSheet({
+    required Canvas canvas,
+    required DungeonEntityRenderSpec e,
+    required DungeonPixelfxSheetCache cache,
+    required double worldTimeSec,
+    required bool isWindup,
+    required bool isAttack,
+    required bool isFlashing,
+    required double stride,
+    required double breathe,
+  }) {
+    String? idleKey;
+    String? attackKey;
+    double targetHeightPx = 26.0;
+
+    switch (e.archetypeId) {
+      case 'barangay_scout':
+        idleKey = 'char_tribe_warrior_idle';
+        attackKey = 'char_tribe_warrior_attack';
+        targetHeightPx = 26.0;
+        break;
+      case 'tribe_archer':
+        idleKey = 'char_tribe_archer_idle';
+        attackKey = 'char_tribe_archer_attack';
+        targetHeightPx = 26.0;
+        break;
+      case 'tribe_hound':
+      case 'raider_leaper':
+        idleKey = 'char_tribe_hound_idle';
+        attackKey = 'char_tribe_hound_attack';
+        targetHeightPx = 20.0;
+        break;
+      case 'boss_datu_makisig':
+        idleKey = 'char_lapu_lapu_idle';
+        attackKey = 'char_lapu_lapu_attack';
+        targetHeightPx = 37.0;
+        break;
+      case 'spanish_conquistador':
+        idleKey = 'char_spanish_swordsman_idle';
+        attackKey = 'char_spanish_swordsman_attack';
+        targetHeightPx = 27.0;
+        break;
+      case 'intramuros_musketeer':
+        idleKey = 'char_spanish_gunman_idle';
+        attackKey = 'char_spanish_gunman_attack';
+        targetHeightPx = 27.0;
+        break;
+      case 'spanish_horseman':
+      case 'guardia_lancer':
+        idleKey = 'char_spanish_horseman_idle';
+        attackKey = 'char_spanish_horseman_attack';
+        targetHeightPx = 34.0;
+        break;
+      case 'spanish_cannon':
+      case 'bunker_mortar':
+        idleKey = 'char_spanish_cannon_idle';
+        attackKey = 'char_spanish_cannon_attack';
+        targetHeightPx = 27.0;
+        break;
+      case 'boss_valdes':
+        idleKey = 'char_magellan_idle';
+        if (e.bossAttackName == 'dashThrust') {
+          attackKey = 'char_magellan_dash';
+        } else if (e.bossAttackName == 'aimedSniperBarrage' ||
+            e.bossAttackName == 'fanVolley') {
+          attackKey = 'char_magellan_ranged';
+        } else {
+          attackKey = 'char_magellan_attack1';
+        }
+        targetHeightPx = 38.0;
+        break;
+      case 'japanese_katana_warrior':
+      case 'imperial_commando':
+        idleKey = 'char_japanese_kimono_idle';
+        attackKey = 'char_japanese_kimono_attack';
+        targetHeightPx = 27.0;
+        break;
+      case 'japanese_archer':
+        idleKey = 'char_japanese_archer_idle';
+        attackKey = 'char_japanese_archer_attack';
+        targetHeightPx = 27.0;
+        break;
+      case 'japanese_sumo':
+        idleKey = 'char_japanese_sumo_idle';
+        attackKey = 'char_japanese_sumo_attack';
+        targetHeightPx = 31.0;
+        break;
+      case 'japanese_sumo_elite':
+        idleKey = 'char_japanese_sumo2_idle';
+        attackKey = 'char_japanese_sumo2_attack';
+        targetHeightPx = 34.0;
+        break;
+      case 'boss_imperial_commander':
+        idleKey = 'char_samurai_boss_idle';
+        switch (e.bossAttackName) {
+          case 'dashThrust':
+            attackKey = 'char_samurai_boss_attack2';
+            break;
+          case 'leapingDiveSlam':
+            attackKey = 'char_samurai_boss_attack3';
+            break;
+          case 'parabolicArtillery':
+          case 'aimedSniperBarrage':
+            attackKey = 'char_samurai_boss_attack4';
+            break;
+          default:
+            attackKey = 'char_samurai_boss_attack1';
+            break;
+        }
+        targetHeightPx = 39.0;
+        break;
+      default:
+        return false;
+    }
+
+    final useAttackSheet = (isWindup || isAttack) &&
+        attackKey != null &&
+        cache.getImage(attackKey) != null;
+    final activeKey = useAttackSheet ? attackKey : idleKey;
+    final spec = cache.specFor(activeKey);
+    if (spec == null || cache.getImage(activeKey) == null) return false;
+
+    final int frameIdx;
+    if (useAttackSheet) {
+      if (isWindup) {
+        frameIdx = 0; // Crisp telegraph anticipation pose!
+      } else {
+        // Rapid strike progression across frames 1..3 during active attack
+        final animIdx = ((worldTimeSec * spec.fps).floor() % 3) + 1;
+        frameIdx = animIdx.clamp(0, spec.frames - 1);
+      }
+    } else {
+      frameIdx = 0;
+    }
+
+    final scale = targetHeightPx / spec.frameHeight;
+    final bobY = useAttackSheet
+        ? 0.0
+        : (e.vx.abs() > 6.0 ? (stride.abs() * -1.4) : (breathe * 0.45));
+    final tiltRad = (!useAttackSheet && e.vx.abs() > 8.0)
+        ? stride * 0.045 * (e.facing >= 0 ? 1.0 : -1.0)
+        : 0.0;
+
+    return cache.drawSheetFrame(
+      canvas: canvas,
+      reusablePaint: _imgPaint,
+      key: activeKey,
+      worldX: e.hitbox.center.dx,
+      worldY: e.hitbox.bottom + 1.0 + bobY,
+      frameIndex: frameIdx,
+      scale: scale,
+      flipX: e.facing < 0,
+      rotationRad: tiltRad,
+      whiteFlash: isFlashing,
+    );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -816,6 +1732,106 @@ class DungeonEnemySpritePainter {
     } else {
       rig.box(2.8, 10.8 - crouch, 2.4, 2.4, p[10]);
       rig.blade(4.2, 10.0 - crouch, 11.2, 13.8 - crouch, 1.7, p[20], p[19]);
+    }
+  }
+
+  /// 7b. `crypt_grenadier` — Black-powder sapper with crimson bandolier & sizzling parabolic bomb!
+  static void _paintCryptGrenadier(
+    _PxRig rig,
+    DungeonEntityRenderSpec e,
+    double stride,
+    double crouch,
+    bool isWindup,
+    bool isAttack,
+    double worldTimeSec,
+  ) {
+    final p = SpriteCastPalette.endesga32;
+    // Boots & crouched legs
+    rig.box(-4.2 + stride * 1.4, 4.5, 3.2, 4.5, p[24]);
+    rig.box(1.0 - stride * 1.4, 4.5, 3.2, 4.5, p[24]);
+    // Armored sapper coat + diagonal powder bandolier
+    rig.box(-5.2, 12.2 - crouch, 10.4, 8.2, p[6], highlight: p[7], shade: p[5]);
+    rig.box(-4.2, 11.4 - crouch, 8.4, 2.0, p[10], outline: false);
+    // Head + wide-brimmed catacomb hat + goggles
+    rig.box(-3.6, 17.0 - crouch, 7.2, 5.2, p[30], highlight: p[2]);
+    rig.box(-5.6, 18.6 - crouch, 11.2, 2.0, p[24], highlight: p[23]);
+    rig.box(-3.4, 20.6 - crouch, 6.8, 2.4, p[23]);
+    rig.eye(1.2, 15.2 - crouch, p[11]);
+    // Lit iron bomb orb held aloft during windup!
+    final bombX = isWindup ? -1.5 : (isAttack ? 7.5 : 5.2);
+    final bombY = isWindup ? 21.0 - crouch : 12.2 - crouch;
+    rig.box(bombX - 2.4, bombY + 2.4, 4.8, 4.8, p[24], highlight: p[22]);
+    final sparkOn = ((worldTimeSec * 20.0).floor().isEven);
+    rig.box(
+      bombX - 0.8,
+      bombY + 4.4,
+      2.2,
+      2.2,
+      sparkOn ? p[11] : p[9],
+      outline: false,
+    );
+  }
+
+  /// 7c. `tercio_banner_guard` — Front-shielded Standard-Bearer raising a fluttering morale banner!
+  static void _paintTercioBannerGuard(
+    _PxRig rig,
+    DungeonEntityRenderSpec e,
+    double stride,
+    double crouch,
+    bool isWindup,
+    bool isAttack,
+    double worldTimeSec,
+  ) {
+    final p = SpriteCastPalette.endesga32;
+    // Tall crimson-and-gold war standard fluttering behind shoulder
+    final wave = math.sin(worldTimeSec * 8.0) * 1.4;
+    rig.box(-5.6, 28.5 - crouch, 1.8, 26.0, p[10]); // brass pole
+    rig.box(-12.6, 27.5 - crouch + wave * 0.4, 7.4, 9.5, p[8], highlight: p[9], shade: p[7]);
+    rig.box(-10.4, 24.4 - crouch + wave * 0.4, 3.2, 3.2, p[11], outline: false); // gold sun crest
+    // Greaves & cuirass
+    rig.box(-4.0 + stride * 1.3, 5.0, 3.0, 5.0, p[23]);
+    rig.box(1.0 - stride * 1.3, 5.0, 3.0, 5.0, p[23]);
+    rig.box(-5.0, 13.5 - crouch, 10.0, 8.8, p[22], highlight: p[20], shade: p[24]);
+    // Steel morion helmet
+    rig.box(-3.6, 18.8 - crouch, 7.2, 5.4, p[21], highlight: p[19]);
+    rig.box(-4.8, 19.6 - crouch, 9.6, 1.8, p[22]);
+    rig.eye(1.4, 16.5 - crouch, isWindup ? p[11] : p[19]);
+    // Front gilded buckler shield
+    final shieldX = isAttack ? 5.6 : 4.0;
+    rig.box(shieldX, 13.2 - crouch, 3.4, 9.6, p[10], highlight: p[11], shade: p[6]);
+  }
+
+  /// 9b. `clockwork_assassin` — Hooded Art-Deco blink-blade duelist with twin cyan daggers!
+  static void _paintClockworkAssassin(
+    _PxRig rig,
+    DungeonEntityRenderSpec e,
+    double stride,
+    double crouch,
+    bool isWindup,
+    bool isAttack,
+    double worldTimeSec,
+  ) {
+    final p = SpriteCastPalette.endesga32;
+    final scarf = math.sin(worldTimeSec * 12.0) * 1.6;
+    // Trailing cyan energy scarf
+    rig.box(-9.8, 13.5 - crouch + scarf * 0.5, 6.2, 2.6, p[17], highlight: p[18]);
+    // Agile dark indigo legs & sleek coat
+    rig.box(-3.8 + stride * 1.9, 4.8, 2.8, 4.8, p[24]);
+    rig.box(1.2 - stride * 1.9, 4.8, 2.8, 4.8, p[24]);
+    rig.box(-4.4, 12.4 - crouch, 8.8, 8.0, p[16], highlight: p[17], shade: p[25]);
+    // Hooded mask + razor cyan visor glint
+    rig.box(-3.8, 17.6 - crouch, 7.6, 5.4, p[24], highlight: p[16]);
+    rig.box(0.0, 15.8 - crouch, 3.8, 1.8, isWindup ? p[11] : p[18], outline: false);
+    // Twin curved Art-Deco blink daggers
+    if (isAttack) {
+      rig.blade(3.6, 10.6 - crouch, 15.0, 11.4 - crouch, 2.0, p[18], p[19]);
+      rig.blade(2.8, 8.4 - crouch, 13.2, 7.2 - crouch, 1.8, p[11], p[19]);
+    } else if (isWindup) {
+      rig.blade(-2.0, 11.4 - crouch, -9.8, 14.2 - crouch, 1.8, p[11], p[19]);
+      rig.blade(2.0, 9.2 - crouch, 8.6, 6.5 - crouch, 1.6, p[18], p[19]);
+    } else {
+      rig.blade(3.2, 10.2 - crouch, 10.2, 13.0 - crouch, 1.6, p[18], p[19]);
+      rig.blade(-3.2, 9.0 - crouch, -8.5, 6.8 - crouch, 1.5, p[20], p[19]);
     }
   }
 

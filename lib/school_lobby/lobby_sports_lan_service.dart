@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../services/device_bridge_service.dart';
+
 /// Connection transport chosen by the student when hosting or joining a Sports Complex match.
 enum SportsConnectionMode {
   localWifiLan,
@@ -69,10 +71,16 @@ class LobbySportsLanService extends ChangeNotifier {
 
   static const int kDiscoveryPort = 45821;
   static const int kDefaultGamePort = 45822;
+  static const int kKeepaliveIntervalMs = 3500;
+  static const int kPeerTimeoutMs = 15000;
 
   RawDatagramSocket? _discoverySocket;
+  StreamSubscription<RawSocketEvent>? _discoverySub;
   RawDatagramSocket? _gameSocket;
+  StreamSubscription<RawSocketEvent>? _gameSub;
   Timer? _beaconTimer;
+  Timer? _keepaliveTimer;
+  bool _multicastLockHeld = false;
 
   bool _isHostingLan = false;
   bool _isConnectedClient = false;
@@ -94,12 +102,27 @@ class LobbySportsLanService extends ChangeNotifier {
   /// Callback delivering received LAN gameplay JSON packets to `LobbySportsMatchService`.
   void Function(Map<String, dynamic> packet)? onLanPacketReceived;
 
+  /// Callback invoked on the LAN host when a connected client times out (instead of silently dropping).
+  void Function(String peerKey)? onPeerDisconnected;
+
+  /// Callback invoked on a LAN client when the host stops responding past [kPeerTimeoutMs].
+  void Function(String reason)? onHostConnectionLost;
+
   bool get isHostingLan => _isHostingLan;
   bool get isConnectedClient => _isConnectedClient;
   bool get isLanActive => _isHostingLan || _isConnectedClient;
+  bool get isDiscoveryListening => _discoverySocket != null;
+  int get connectedClientCount => _clients.length;
   String get localIpAddress => _localIpAddress;
   int get boundGamePort => _boundGamePort;
   String? get statusError => _statusError;
+
+  Future<void> _syncMulticastLock() async {
+    final shouldHold = _discoverySocket != null || _isHostingLan;
+    if (shouldHold == _multicastLockHeld) return;
+    _multicastLockHeld = shouldHold;
+    await DeviceBridgeService.instance.setWifiMulticastLock(shouldHold);
+  }
 
   List<LanSportsHostBeacon> get discoveredHosts {
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -161,12 +184,28 @@ class LobbySportsLanService extends ChangeNotifier {
       sock.broadcastEnabled = true;
       _discoverySocket = sock;
       _statusError = null;
-      sock.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = sock.receive();
-        if (dg == null) return;
-        _handleDiscoveryDatagram(dg);
-      });
+      unawaited(_syncMulticastLock());
+      _discoverySub?.cancel();
+      _discoverySub = sock.listen(
+        (event) {
+          if (event != RawSocketEvent.read) return;
+          final dg = sock.receive();
+          if (dg == null) return;
+          _handleDiscoveryDatagram(dg);
+        },
+        onError: (Object err) {
+          _statusError =
+              'LAN discovery socket interrupted ($err) — use Host IP directly.';
+          stopDiscoveryListener();
+          notifyListeners();
+        },
+        onDone: () {
+          _discoverySub = null;
+          _discoverySocket = null;
+          unawaited(_syncMulticastLock());
+        },
+        cancelOnError: true,
+      );
     } catch (e) {
       _statusError =
           'LAN broadcast discovery unavailable on this network — use Host IP directly.';
@@ -203,13 +242,26 @@ class LobbySportsLanService extends ChangeNotifier {
       _isHostingLan = true;
       _isConnectedClient = false;
       _statusError = null;
+      unawaited(_syncMulticastLock());
 
-      sock.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = sock.receive();
-        if (dg == null) return;
-        _handleGameDatagram(dg, isHostSide: true);
-      });
+      _gameSub?.cancel();
+      _gameSub = sock.listen(
+        (event) {
+          if (event != RawSocketEvent.read) return;
+          final dg = sock.receive();
+          if (dg == null) return;
+          _handleGameDatagram(dg, isHostSide: true);
+        },
+        onError: (Object err) {
+          _statusError = 'Local Wi-Fi host socket error: $err';
+          unawaited(stopLanSession());
+        },
+        onDone: () {
+          _gameSub = null;
+          _gameSocket = null;
+        },
+        cancelOnError: true,
+      );
 
       // Broadcast LAN discovery beacon every 1.0s so classmates on the same Wi-Fi/Hotspot see the court instantly!
       _beaconTimer?.cancel();
@@ -218,11 +270,13 @@ class LobbySportsLanService extends ChangeNotifier {
         const Duration(seconds: 1),
         (_) => _sendLanBeaconNow(),
       );
+      _startKeepaliveWatchdog();
       notifyListeners();
       return true;
     } catch (e) {
       _statusError = 'Could not open local Wi-Fi host socket: $e';
       _isHostingLan = false;
+      unawaited(_syncMulticastLock());
       notifyListeners();
       return false;
     }
@@ -260,12 +314,25 @@ class LobbySportsLanService extends ChangeNotifier {
       _isConnectedClient = true;
       _statusError = null;
 
-      sock.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = sock.receive();
-        if (dg == null) return;
-        _handleGameDatagram(dg, isHostSide: false);
-      });
+      _gameSub?.cancel();
+      _gameSub = sock.listen(
+        (event) {
+          if (event != RawSocketEvent.read) return;
+          final dg = sock.receive();
+          if (dg == null) return;
+          _handleGameDatagram(dg, isHostSide: false);
+        },
+        onError: (Object err) {
+          _statusError = 'LAN connection lost: $err';
+          onHostConnectionLost?.call(_statusError!);
+          unawaited(stopLanSession());
+        },
+        onDone: () {
+          _gameSub = null;
+          _gameSocket = null;
+        },
+        cancelOnError: true,
+      );
 
       // Send immediate join handshake twice (UDP reliability burst)
       sendLanPacket(joinHandshakePacket);
@@ -273,6 +340,7 @@ class LobbySportsLanService extends ChangeNotifier {
         if (_isConnectedClient) sendLanPacket(joinHandshakePacket);
       });
 
+      _startKeepaliveWatchdog();
       notifyListeners();
       return true;
     } catch (e) {
@@ -283,6 +351,52 @@ class LobbySportsLanService extends ChangeNotifier {
     }
   }
 
+  void _startKeepaliveWatchdog() {
+    _keepaliveTimer?.cancel();
+    _keepaliveTimer = Timer.periodic(
+      const Duration(milliseconds: kKeepaliveIntervalMs),
+      (_) => _onKeepaliveTick(),
+    );
+  }
+
+  void _onKeepaliveTick() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_isConnectedClient && _hostEndpoint != null) {
+      if (now - _hostEndpoint!.lastSeenMs > kPeerTimeoutMs) {
+        _statusError =
+            'LAN host stopped responding — check that both phones stay on the same Wi-Fi/Hotspot.';
+        onHostConnectionLost?.call(_statusError!);
+        unawaited(stopLanSession());
+        return;
+      }
+      sendLanPacket(<String, dynamic>{
+        'type': 'lan_keepalive',
+        'ts': now,
+      });
+    } else if (_isHostingLan) {
+      pruneStalePeers(nowMs: now);
+    }
+  }
+
+  /// Removes timed-out LAN clients past [kPeerTimeoutMs] and notifies [onPeerDisconnected]
+  /// instead of silently dropping idle peers.
+  List<String> pruneStalePeers({int? nowMs}) {
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final dropped = <String>[];
+    _clients.removeWhere((key, client) {
+      final stale = now - client.lastSeenMs > kPeerTimeoutMs;
+      if (stale) dropped.add(key);
+      return stale;
+    });
+    for (final key in dropped) {
+      onPeerDisconnected?.call(key);
+    }
+    if (dropped.isNotEmpty) {
+      notifyListeners();
+    }
+    return dropped;
+  }
+
   /// Sends a compact sports JSON packet directly over the Local Wi-Fi / Hotspot socket!
   void sendLanPacket(Map<String, dynamic> packet) {
     final sock = _gameSocket;
@@ -290,8 +404,7 @@ class LobbySportsLanService extends ChangeNotifier {
     try {
       final bytes = utf8.encode(jsonEncode(packet));
       if (_isHostingLan) {
-        final now = DateTime.now().millisecondsSinceEpoch;
-        _clients.removeWhere((_, c) => now - c.lastSeenMs > 12000);
+        pruneStalePeers();
         for (final client in _clients.values) {
           sock.send(bytes, client.address, client.port);
         }
@@ -356,6 +469,7 @@ class LobbySportsLanService extends ChangeNotifier {
       if (decoded is! Map) return;
       final payload = Map<String, dynamic>.from(decoded);
       final now = DateTime.now().millisecondsSinceEpoch;
+      final pktType = payload['type']?.toString() ?? '';
       if (isHostSide) {
         final key = '${dg.address.address}:${dg.port}';
         _clients[key] = _LanPeerEndpoint(
@@ -363,8 +477,18 @@ class LobbySportsLanService extends ChangeNotifier {
           port: dg.port,
           lastSeenMs: now,
         );
+        if (pktType == 'lan_keepalive') {
+          final ack = utf8.encode(
+            jsonEncode(<String, dynamic>{'type': 'lan_keepalive_ack', 'ts': now}),
+          );
+          _gameSocket?.send(ack, dg.address, dg.port);
+          return;
+        }
       } else if (_hostEndpoint != null) {
         _hostEndpoint!.lastSeenMs = now;
+        if (pktType == 'lan_keepalive_ack') {
+          return;
+        }
       }
       onLanPacketReceived?.call(payload);
     } catch (_) {}
@@ -374,23 +498,53 @@ class LobbySportsLanService extends ChangeNotifier {
   Future<void> stopLanSession() async {
     _beaconTimer?.cancel();
     _beaconTimer = null;
+    _keepaliveTimer?.cancel();
+    _keepaliveTimer = null;
     _hostBeaconBuilder = null;
     _clients.clear();
     _hostEndpoint = null;
     _isHostingLan = false;
     _isConnectedClient = false;
+    final sub = _gameSub;
+    _gameSub = null;
+    try {
+      await sub?.cancel();
+    } catch (_) {}
     try {
       _gameSocket?.close();
     } catch (_) {}
     _gameSocket = null;
+    unawaited(_syncMulticastLock());
     notifyListeners();
   }
 
   void stopDiscoveryListener() {
+    final sub = _discoverySub;
+    _discoverySub = null;
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
     try {
       _discoverySocket?.close();
     } catch (_) {}
     _discoverySocket = null;
+    unawaited(_syncMulticastLock());
+  }
+
+  /// Test helper for simulating connected LAN clients and verifying keepalive/timeout callbacks.
+  @visibleForTesting
+  void injectTestClientPeer({
+    required String ip,
+    required int port,
+    required int lastSeenMs,
+  }) {
+    final addr = InternetAddress.tryParse(ip) ?? InternetAddress.loopbackIPv4;
+    final ep = _LanPeerEndpoint(
+      address: addr,
+      port: port,
+      lastSeenMs: lastSeenMs,
+    );
+    _clients[ep.key] = ep;
   }
 
   /// Test helper for verifying LAN host discovery UI without binding real OS sockets.
@@ -404,6 +558,8 @@ class LobbySportsLanService extends ChangeNotifier {
     unawaited(stopLanSession());
     _discoveredHosts.clear();
     _statusError = null;
+    onPeerDisconnected = null;
+    onHostConnectionLost = null;
     notifyListeners();
   }
 }

@@ -2407,6 +2407,9 @@ class LobbyDataService extends ChangeNotifier {
       '$_kProgressPrefix$_activeUserId',
       jsonEncode(_progress.toJson()),
     );
+    if (_activeUserId.isNotEmpty && _activeUserId != 'guest') {
+      await AccountSaveSyncService.instance.markLocalDirty(_activeUserId);
+    }
     unawaited(_pushCloudProgress());
   }
 
@@ -2441,6 +2444,7 @@ class LobbyDataService extends ChangeNotifier {
     SovereignCampaignSave? localCampaign,
     required Map<String, dynamic> cloudPayload,
     bool cloudWinsTie = false,
+    bool preferLocalSnapshot = false,
   }) {
     final cloud = StudentLobbyProgress.fromJson(cloudPayload);
     final mergedBadges = <String, EarnedStudentBadge>{};
@@ -2473,15 +2477,33 @@ class LobbyDataService extends ChangeNotifier {
             localProgress.tableDecor.miniLight != 'none' ||
             localProgress.tableDecor.deskFrame != 'none' ||
             localProgress.tableDecor.deskProp != 'none';
-    final resolvedDecor = cloudWinsTie
-        ? cloud.tableDecor
-        : (localHasCustomDecor ? localProgress.tableDecor : cloud.tableDecor);
-    final resolvedDeskSpot = cloudWinsTie
-        ? (cloud.assignedDeskSpotId ?? localProgress.assignedDeskSpotId)
-        : (localProgress.assignedDeskSpotId ?? cloud.assignedDeskSpotId);
-    final resolvedBadge = cloudWinsTie
-        ? (cloud.equippedBadgeId ?? localProgress.equippedBadgeId)
-        : (localProgress.equippedBadgeId ?? cloud.equippedBadgeId);
+    final resolvedDecor = preferLocalSnapshot
+        ? localProgress.tableDecor
+        : (cloudWinsTie
+            ? cloud.tableDecor
+            : (localHasCustomDecor
+                ? localProgress.tableDecor
+                : cloud.tableDecor));
+    final resolvedDeskSpot = preferLocalSnapshot
+        ? (localProgress.assignedDeskSpotId ?? cloud.assignedDeskSpotId)
+        : (cloudWinsTie
+            ? (cloud.assignedDeskSpotId ?? localProgress.assignedDeskSpotId)
+            : (localProgress.assignedDeskSpotId ?? cloud.assignedDeskSpotId));
+    final resolvedBadge = preferLocalSnapshot
+        ? localProgress.equippedBadgeId
+        : (cloudWinsTie
+            ? (cloud.equippedBadgeId ?? localProgress.equippedBadgeId)
+            : (localProgress.equippedBadgeId ?? cloud.equippedBadgeId));
+    final resolvedSportsGear = preferLocalSnapshot
+        ? localProgress.sportsGear
+        : (cloudWinsTie
+            ? cloud.sportsGear
+            : (localProgress.sportsGear.badmintonGearId != 'badm_classic' ||
+                    localProgress.sportsGear.tableTennisGearId !=
+                        'tt_classic' ||
+                    localProgress.sportsGear.sepakGearId != 'sepak_classic'
+                ? localProgress.sportsGear
+                : cloud.sportsGear));
 
     final mergedProgress = localProgress.copyWith(
       xp: math.max(localProgress.xp, cloud.xp),
@@ -2512,13 +2534,7 @@ class LobbyDataService extends ChangeNotifier {
       unlockedCosmetics: unionUnlocked,
       answeredQuestionIds: mergedAnswered,
       tableDecor: resolvedDecor,
-      sportsGear: cloudWinsTie
-          ? cloud.sportsGear
-          : (localProgress.sportsGear.badmintonGearId != 'badm_classic' ||
-                  localProgress.sportsGear.tableTennisGearId != 'tt_classic' ||
-                  localProgress.sportsGear.sepakGearId != 'sepak_classic'
-              ? localProgress.sportsGear
-              : cloud.sportsGear),
+      sportsGear: resolvedSportsGear,
       assignedDeskSpotId: resolvedDeskSpot,
       activeTreatId: cloud.treatExpiresAtMs > localProgress.treatExpiresAtMs
           ? cloud.activeTreatId
@@ -2536,7 +2552,10 @@ class LobbyDataService extends ChangeNotifier {
         Map<String, dynamic>.from(rawCampaign),
       );
       mergedCampaign = localCampaign != null
-          ? localCampaign.mergeWith(cloudCampaign)
+          ? localCampaign.mergeWith(
+              cloudCampaign,
+              preferOtherSnapshot: cloudWinsTie,
+            )
           : cloudCampaign;
     }
 

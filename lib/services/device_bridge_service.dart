@@ -89,7 +89,7 @@ class DeviceBridgeService {
   Future<dynamic> _handleNativeCallback(MethodCall call) async {
     switch (call.method) {
       case 'onNfcTagDiscovered':
-        if (call.arguments is Map) {
+        if (call.arguments is Map && !_nfcController.isClosed) {
           final map = Map<dynamic, dynamic>.from(call.arguments as Map);
           final id = map['id']?.toString().trim() ?? '';
           if (id.isNotEmpty) {
@@ -104,7 +104,7 @@ class DeviceBridgeService {
         }
         break;
       case 'onHardwareStatusChanged':
-        if (call.arguments is Map) {
+        if (call.arguments is Map && !_statusController.isClosed) {
           _statusController.add(
             HardwareStatus.fromMap(
               Map<dynamic, dynamic>.from(call.arguments as Map),
@@ -112,6 +112,32 @@ class DeviceBridgeService {
           );
         }
         break;
+    }
+  }
+
+  /// Acquires or releases Android's `WifiManager.MulticastLock` so local Wi-Fi / Hotspot
+  /// UDP broadcast beacons (`255.255.255.255:45821`) are delivered reliably on Android 10+!
+  Future<bool> setWifiMulticastLock(bool acquire) async {
+    if (!isAndroidNativeSupported) return false;
+    try {
+      if (Platform.environment.containsKey('FLUTTER_TEST')) return false;
+      final ok = await _channel.invokeMethod<bool>(
+        'setWifiMulticastLock',
+        {'acquire': acquire},
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Releases broadcast stream controllers cleanly on teardown.
+  Future<void> dispose() async {
+    if (!_nfcController.isClosed) {
+      await _nfcController.close();
+    }
+    if (!_statusController.isClosed) {
+      await _statusController.close();
     }
   }
 

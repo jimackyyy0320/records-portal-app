@@ -313,6 +313,7 @@ enum DungeonCombatEventKind {
   crystalMined,
   secretWallBroken,
   gateUnlocked,
+  timedGateOpened,
   pogoLanternStruck,
 }
 
@@ -425,6 +426,82 @@ class DungeonCombatEngine {
       events: events,
     );
 
+    // Progressive Level 4 Skill: Hook Attack (latch onto nearby enemy when pressing HOOK!)
+    if (input.grappleJustPressed &&
+        !player.grappleActive &&
+        player.grappleCooldownTimer <= 0.0 &&
+        progress.hasCharacterSkill(DungeonCharacterSkillId.hookAttack)) {
+      tryHookAttackEnemy(
+        player: player,
+        progress: progress,
+        targets: targets,
+        events: events,
+      );
+    }
+
+    // Resolve active Hook Attack zip arrival -> 1.4x Hook Strike!
+    if (player.hookAttackActive && player.hookAttackTargetId != null) {
+      DungeonCombatTarget? hooked;
+      for (final t in targets) {
+        if (t.isAlive && t.id == player.hookAttackTargetId) {
+          hooked = t;
+          break;
+        }
+      }
+      if (hooked == null) {
+        player.hookAttackActive = false;
+        player.hookAttackTargetId = null;
+      } else {
+        player.grappleTargetX = hooked.hitbox.center.dx;
+        player.grappleTargetY = hooked.hitbox.center.dy;
+        final dist = (Offset(player.centerX, player.centerY) - hooked.hitbox.center).distance;
+        if (dist <= 22.0 || !player.grappleActive) {
+          player.grappleActive = false;
+          player.hookAttackActive = false;
+          player.hookAttackTargetId = null;
+          final weapon = progress.equippedWeapon;
+          final hookDmg = (progress.bladeTier.baseDamage *
+                  weapon.damageMultiplier *
+                  1.40)
+              .round();
+          final dirX = hooked.hitbox.center.dx >= player.centerX ? 1.0 : -1.0;
+          final dealt = hooked.receiveDamage(
+            amount: hookDmg,
+            knockbackVx: dirX * 195.0,
+            knockbackVy: -115.0,
+            isSkillOrCrit: true,
+            attackerCenterX: player.centerX,
+            attackerCenterY: player.centerY,
+          );
+          player.vy = -210.0;
+          player.vx = -dirX * 65.0;
+          player.addSilk(16.0);
+          hitStop.trigger(0.065);
+          floatingNumbers.add(
+            FloatingCombatNumber(
+              text: dealt > 0 ? 'HOOK $dealt!' : 'CLANG!',
+              color: SpriteCastPalette.endesga32[11],
+              x: hooked.hitbox.center.dx,
+              y: hooked.hitbox.top - 8.0,
+              isCritical: true,
+            ),
+          );
+          events.add(
+            DungeonCombatEvent(
+              kind: hooked.isAlive
+                  ? DungeonCombatEventKind.enemyHit
+                  : DungeonCombatEventKind.enemyDefeated,
+              x: hooked.hitbox.center.dx,
+              y: hooked.hitbox.center.dy,
+              shakeIntensity: 3.4,
+              value: dealt,
+              targetId: hooked.id,
+            ),
+          );
+        }
+      }
+    }
+
     if (input.slashJustPressed &&
         slashCooldownTimer <= 0.0 &&
         !player.grappleActive) {
@@ -465,7 +542,9 @@ class DungeonCombatEngine {
       );
       _resolveSlashAgainstProjectiles(
         slash: slash,
-        hitbox: hitbox,
+        hitbox: progress.equippedWeaponId == 'yantok_arnis'
+            ? hitbox.inflate(10.0)
+            : hitbox,
         player: player,
         events: events,
       );
@@ -843,8 +922,10 @@ class DungeonCombatEngine {
 
     final quickSlash = progress.hasCharmEquipped('quick_slash_bolo');
     final longNeedle = progress.hasCharmEquipped('long_needle');
+    final weapon = progress.equippedWeapon;
 
-    slashCooldownTimer = quickSlash ? 0.165 : 0.23;
+    slashCooldownTimer =
+        (quickSlash ? 0.165 : 0.23) * weapon.cooldownMultiplier;
     final currentStep = comboStep;
     comboStep = (comboStep + 1) % 3;
     comboResetTimer = 0.72;
@@ -853,13 +934,17 @@ class DungeonCombatEngine {
     final isHorizontal =
         dir == DungeonSlashDirection.right || dir == DungeonSlashDirection.left;
 
-    // Choreograph the 5 distinct `pixelfx` melee styles!
+    // Choreograph the 5 distinct `pixelfx` melee styles (respecting equipped weapon feel!)
     final DungeonSlashComboStyle style;
     if (player.isDashing && isHorizontal) {
       style = DungeonSlashComboStyle.dashThrustLance;
     } else if (dir == DungeonSlashDirection.up ||
         (!player.isGrounded && dir != DungeonSlashDirection.down && currentStep == 1)) {
       style = DungeonSlashComboStyle.aerialSpinWheel;
+    } else if (weapon.id == 'sibat_spear' && isHorizontal && !isFinisher) {
+      style = DungeonSlashComboStyle.dashThrustLance;
+    } else if (weapon.id == 'kampilan_greatsword' && isFinisher) {
+      style = DungeonSlashComboStyle.heavyCleaveFinisher;
     } else if (currentStep == 1) {
       style = DungeonSlashComboStyle.scissorCrossSlash;
     } else if (isFinisher) {
@@ -869,13 +954,17 @@ class DungeonCombatEngine {
     }
 
     final baseDmg = progress.bladeTier.baseDamage;
-    final dmg = isFinisher ? (baseDmg * 1.25).round() : baseDmg;
+    final dmg = math.max(
+      1,
+      ((isFinisher ? baseDmg * 1.25 : baseDmg) * weapon.damageMultiplier).round(),
+    );
     final styleReachMult = style == DungeonSlashComboStyle.dashThrustLance
         ? 1.32
         : (isFinisher ? 1.24 : (currentStep == 1 ? 1.10 : 1.0));
     final reach = (24.0 + progress.bladeTier.reachBonusPx) *
         (longNeedle ? 1.30 : 1.0) *
-        styleReachMult;
+        styleReachMult *
+        weapon.reachMultiplier;
     final thickness = (style == DungeonSlashComboStyle.heavyCleaveFinisher
             ? 23.0
             : (style == DungeonSlashComboStyle.aerialSpinWheel ? 22.0 : 18.0)) *
@@ -883,7 +972,8 @@ class DungeonCombatEngine {
 
     // Physical follow-through micro-step, squash/stretch & ghost trail (`game-feel.md`)
     if (player.isGrounded && isHorizontal && input.moveX.abs() > 0.15) {
-      player.vx += player.facing * (isFinisher ? 34.0 : 16.0);
+      final stepBoost = weapon.id == 'balisong_daggers' ? 28.0 : 16.0;
+      player.vx += player.facing * (isFinisher ? 34.0 : stepBoost);
     }
     player.squashX = isFinisher ? 1.24 : 1.12;
     player.squashY = isFinisher ? 0.82 : 0.91;
@@ -900,8 +990,30 @@ class DungeonCombatEngine {
       }
     }
 
-    // Combo 3 Heavy Cleave Finisher launches a golden Sovereign Blade Wave ahead!
-    if (style == DungeonSlashComboStyle.heavyCleaveFinisher && isHorizontal) {
+    // Pana Recurve War Bow fires fast piercing war arrows on horizontal / upward shots!
+    if (weapon.isRangedBow && dir != DungeonSlashDirection.down) {
+      final avx = dir == DungeonSlashDirection.up
+          ? 0.0
+          : (dir == DungeonSlashDirection.right ? 275.0 : -275.0);
+      final avy = dir == DungeonSlashDirection.up ? -275.0 : -14.0;
+      projectiles.add(
+        DungeonProjectile(
+          id: 'war_arrow_${_nextId++}',
+          isPlayerOwned: true,
+          deflectable: false,
+          x: player.centerX + (avx >= 0 ? 10.0 : -10.0),
+          y: player.centerY - 1.0,
+          vx: avx,
+          vy: avy,
+          gravity: dir == DungeonSlashDirection.up ? 0.0 : 48.0,
+          radius: 4.5,
+          damage: math.max(6, (baseDmg * 0.92).round()),
+          color: weapon.accentColor,
+          remainingLifeSec: 1.15,
+        ),
+      );
+    } else if (style == DungeonSlashComboStyle.heavyCleaveFinisher && isHorizontal) {
+      // Combo 3 Heavy Cleave Finisher launches a golden Sovereign Blade Wave ahead!
       final waveDir = dir == DungeonSlashDirection.right ? 1.0 : -1.0;
       projectiles.add(
         DungeonProjectile(
@@ -910,12 +1022,17 @@ class DungeonCombatEngine {
           deflectable: false,
           x: player.centerX + waveDir * (reach + 5.0),
           y: player.centerY,
-          vx: waveDir * 175.0,
+          vx: waveDir * (weapon.triggersQuakeOnFinisher ? 195.0 : 165.0),
           vy: 0.0,
-          radius: 6.5,
-          damage: math.max(5, (baseDmg * 0.65).round()),
-          color: SpriteCastPalette.endesga32[11],
-          remainingLifeSec: 0.36,
+          radius: weapon.triggersQuakeOnFinisher ? 8.0 : 6.0,
+          damage: math.max(
+            5,
+            (baseDmg * (weapon.triggersQuakeOnFinisher ? 0.72 : 0.50)).round(),
+          ),
+          color: weapon.triggersQuakeOnFinisher
+              ? weapon.accentColor
+              : SpriteCastPalette.endesga32[11],
+          remainingLifeSec: weapon.triggersQuakeOnFinisher ? 0.42 : 0.34,
         ),
       );
     }
@@ -932,9 +1049,11 @@ class DungeonCombatEngine {
         totalDurationSec: isFinisher ? 0.21 : (currentStep == 1 ? 0.18 : 0.16),
         arcColor: isFinisher
             ? SpriteCastPalette.endesga32[11]
-            : (currentStep == 1
-                ? SpriteCastPalette.endesga32[29]
-                : progress.bladeTier.slashArcColor),
+            : (weapon.id != 'kris_needle'
+                ? weapon.accentColor
+                : (currentStep == 1
+                    ? SpriteCastPalette.endesga32[29]
+                    : progress.bladeTier.slashArcColor)),
       ),
     );
     events.add(
@@ -942,10 +1061,138 @@ class DungeonCombatEngine {
         kind: DungeonCombatEventKind.slashSwung,
         x: player.centerX,
         y: player.centerY,
-        shakeIntensity: isFinisher ? 2.2 : 0.0,
+        shakeIntensity:
+            isFinisher ? (weapon.triggersQuakeOnFinisher ? 3.5 : 2.2) : 0.0,
         value: currentStep,
       ),
     );
+  }
+
+  /// Level 4 Character Skill: Latch onto the nearest living enemy within `170px`
+  /// and zip straight into them for a high-impact `1.4x` Hook Strike!
+  bool tryHookAttackEnemy({
+    required DungeonPlayerPhysicsState player,
+    required DungeonProgressSave progress,
+    required List<DungeonCombatTarget> targets,
+    required List<DungeonCombatEvent> events,
+  }) {
+    if (targets.isEmpty) return false;
+    DungeonCombatTarget? best;
+    var bestDist = 172.0;
+    for (final t in targets) {
+      if (!t.isAlive) continue;
+      final dx = t.hitbox.center.dx - player.centerX;
+      final dy = t.hitbox.center.dy - player.centerY;
+      final d = math.sqrt(dx * dx + dy * dy);
+      if (d < 20.0 || d > bestDist) continue;
+      // Prefer targets roughly in facing hemisphere (allow generous 60px behind for agile feel)
+      if (dx * player.facing < -60.0) continue;
+      bestDist = d;
+      best = t;
+    }
+    if (best == null) return false;
+    player.grappleActive = true;
+    player.hookAttackActive = true;
+    player.hookAttackTargetId = best.id;
+    player.grappleTargetX = best.hitbox.center.dx;
+    player.grappleTargetY = best.hitbox.center.dy;
+    player.grappleTimer = 0.42;
+    player.grappleCooldownTimer = 0.65;
+    player.dashTimer = 0.0;
+    player.isOnLadder = false;
+    player.isGrounded = false;
+    player.invulnTimer = math.max(player.invulnTimer, 0.35);
+    player.facing = best.hitbox.center.dx >= player.centerX ? 1 : -1;
+    return true;
+  }
+
+  /// Level 5 Character Skill: Blazing vertical Jump Meteor Landing eruption!
+  /// Deals `1.8x` AoE damage to nearby enemies, shatters crates & breaks boss posture.
+  void triggerMeteorLandingImpact({
+    required DungeonPlayerPhysicsState player,
+    required DungeonChamberRuntime chamber,
+    required DungeonProgressSave progress,
+    required List<DungeonCombatTarget> targets,
+    required List<DungeonCombatEvent> events,
+  }) {
+    final weapon = progress.equippedWeapon;
+    final slamDmg = math.max(
+      14,
+      (progress.bladeTier.baseDamage * weapon.damageMultiplier * 1.80).round(),
+    );
+    final blastRect = Rect.fromCenter(
+      center: Offset(player.centerX, player.bottom - 10.0),
+      width: 128.0,
+      height: 56.0,
+    );
+    hitStop.trigger(0.065);
+    floatingNumbers.add(
+      FloatingCombatNumber(
+        text: 'METEOR SLAM!',
+        color: SpriteCastPalette.endesga32[9],
+        x: player.centerX,
+        y: player.y - 12.0,
+        isCritical: true,
+      ),
+    );
+    for (final t in targets) {
+      if (!t.isAlive || !blastRect.overlaps(t.hitbox)) continue;
+      final dirX = t.hitbox.center.dx >= player.centerX ? 1.0 : -1.0;
+      final dealt = t.receiveDamage(
+        amount: slamDmg,
+        knockbackVx: dirX * 220.0,
+        knockbackVy: -165.0,
+        isSkillOrCrit: true,
+        attackerCenterX: player.centerX,
+        attackerCenterY: player.centerY,
+      );
+      if (dealt > 0) {
+        player.addSilk(10.0);
+        floatingNumbers.add(
+          FloatingCombatNumber(
+            text: '$dealt!',
+            color: SpriteCastPalette.endesga32[11],
+            x: t.hitbox.center.dx,
+            y: t.hitbox.top - 4.0,
+            isCritical: true,
+          ),
+        );
+        events.add(
+          DungeonCombatEvent(
+            kind: t.isAlive
+                ? DungeonCombatEventKind.enemyHit
+                : DungeonCombatEventKind.enemyDefeated,
+            x: t.hitbox.center.dx,
+            y: t.hitbox.center.dy,
+            shakeIntensity: 3.6,
+            value: dealt,
+            targetId: t.id,
+          ),
+        );
+      }
+    }
+    // Shatter nearby breakable crates under the meteor shockwave!
+    for (final br in chamber.breakables.values) {
+      if (br.brokenOrTriggered || br.kind != DungeonTileType.breakableCrate) continue;
+      final tileRect = Rect.fromLTWH(
+        br.col * kDungeonTileSize,
+        br.row * kDungeonTileSize,
+        kDungeonTileSize,
+        kDungeonTileSize,
+      );
+      if (blastRect.overlaps(tileRect)) {
+        br.hp = 0;
+        br.brokenOrTriggered = true;
+        events.add(
+          DungeonCombatEvent(
+            kind: DungeonCombatEventKind.crateBroken,
+            x: tileRect.center.dx,
+            y: tileRect.center.dy,
+            tileKey: '${chamber.spec.id}:${br.key}',
+          ),
+        );
+      }
+    }
   }
 
   void _resolveSlashAgainstTargets({
@@ -957,8 +1204,10 @@ class DungeonCombatEngine {
     required List<DungeonCombatTarget> targets,
     required List<DungeonCombatEvent> events,
   }) {
+    final weapon = progress.equippedWeapon;
     final silkPerHit =
-        progress.hasCharmEquipped('scholars_silk') ? 14.0 : 10.0;
+        (progress.hasCharmEquipped('scholars_silk') ? 14.0 : 10.0) *
+            weapon.silkGainMultiplier;
 
     for (final target in targets) {
       if (!target.isAlive || slash.hitTargetIds.contains(target.id)) continue;
@@ -972,9 +1221,10 @@ class DungeonCombatEngine {
               : (target.hitbox.center.dx >= player.centerX ? 1.0 : -1.0));
       final dealt = target.receiveDamage(
         amount: slash.damage,
-        knockbackVx: kbDirX * 145.0,
-        knockbackVy: slash.direction == DungeonSlashDirection.up ? -140.0 : -75.0,
-        isSkillOrCrit: slash.comboStep == 2,
+        knockbackVx: kbDirX * 145.0 * weapon.knockbackMultiplier,
+        knockbackVy: (slash.direction == DungeonSlashDirection.up ? -140.0 : -75.0) *
+            weapon.knockbackMultiplier,
+        isSkillOrCrit: slash.comboStep == 2 || weapon.staggerMultiplier >= 1.40,
         attackerCenterX: player.centerX,
         attackerCenterY: player.centerY,
       );
@@ -1234,6 +1484,7 @@ class DungeonCombatEngine {
           );
         } else if (br.kind == DungeonTileType.secretWall && br.hp == 0) {
           final crumbledKeys = _cascadeShatterSecretWall(chamber, c, r);
+          chamber.rebuildAutoTileMasks();
           hitStop.trigger(0.065);
           floatingNumbers.add(
             FloatingCombatNumber(
@@ -1279,7 +1530,44 @@ class DungeonCombatEngine {
               tileKey: '${chamber.spec.id}:$key',
             ),
           );
+        } else if (br.kind == DungeonTileType.timedSwitch && br.hp == 0) {
+          br.brokenOrTriggered = true;
+          chamber.timedGateTimer = chamber.timedGateMaxDuration;
+          hitStop.trigger(0.055);
+          floatingNumbers.add(
+            FloatingCombatNumber(
+              text: 'TIMED GATE (${chamber.timedGateMaxDuration.round()}s)!',
+              color: SpriteCastPalette.endesga32[11],
+              x: tx,
+              y: ty - 10.0,
+              isCritical: true,
+            ),
+          );
+          events.add(
+            DungeonCombatEvent(
+              kind: DungeonCombatEventKind.timedGateOpened,
+              x: tx,
+              y: ty,
+              shakeIntensity: 3.2,
+              tileKey: '${chamber.spec.id}:$key',
+            ),
+          );
         }
+      }
+    }
+
+    // Slashing a Push Block (`@`) gives it a crisp slide impulse toward pressure plates!
+    for (final blk in chamber.pushBlocks) {
+      if (slash.hitTargetIds.contains(blk.id)) continue;
+      if (hitbox.overlaps(blk.rect)) {
+        slash.hitTargetIds.add(blk.id);
+        final dirX = slash.direction == DungeonSlashDirection.left
+            ? -1.0
+            : (slash.direction == DungeonSlashDirection.right
+                ? 1.0
+                : (blk.centerX >= player.centerX ? 1.0 : -1.0));
+        blk.vx = dirX * 135.0;
+        hitStop.trigger(0.028);
       }
     }
   }

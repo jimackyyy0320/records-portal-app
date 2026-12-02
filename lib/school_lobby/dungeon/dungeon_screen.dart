@@ -23,10 +23,12 @@ import 'dungeon_physics.dart';
 import 'dungeon_pixelfx_vfx.dart';
 import 'dungeon_renderer.dart';
 import 'dungeon_settings.dart';
+import 'dungeon_story.dart';
 
 enum _DungeonShellMode {
   title,
   playing,
+  storyScene,
   benchModal,
   mapOverlay,
   settingsModal,
@@ -113,14 +115,39 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
   LobbyAvatarLook _playerLook = const LobbyAvatarLook();
   ui.Image? _playerAvatarSheet;
 
+  // Decoupled 60 FPS canvas repaint notifier (avoids 60 Hz full-widget-tree setState!)
+  final ValueNotifier<int> _canvasRepaintTick = ValueNotifier<int>(0);
+  double _hudSyncAccum = 0.0;
+  int _lastHudStateSignature = 0;
+
   // Context UI State
   _NearbyInteraction? _nearbyInteract;
   Offset? _highlightedGrapple;
   DungeonLoreTabletSpec? _activeLoreTablet;
   DungeonNpcAllySpec? _activeNpc;
   bool _justRescuedActiveNpc = false;
+  DungeonStorySceneSpec? _activeStoryScene;
+  VoidCallback? _onStorySceneComplete;
+  String? _waystoneChamberId;
+  int? _waystoneCol;
+  int? _waystoneRow;
   String? _toastMessage;
   double _toastTimer = 0.0;
+
+  // Permanent 20% Death Commodity Loss Readout (persisted immediately on HP == 0!)
+  int _lastDeathLostShards = 0;
+  int _lastDeathLostElixirs = 0;
+  int _trapDartSeq = 1;
+  bool _hasPlayerActedSinceBoot = false;
+  bool _bootstrapComplete = false;
+  String _lastPreloadedSheetSig = '';
+
+  // Unscaled-Time Milestone Celebration Banner (`craft-game-floors` Celebration Floor!)
+  int _milestoneSeq = 0;
+  String? _milestoneTitle;
+  String? _milestoneSubtitle;
+  Color _milestoneColor = const Color(0xFFFEE761);
+  IconData _milestoneIcon = Icons.auto_awesome_rounded;
 
   // Cinematic Silksong-Style Boss Arena Intro Title Banner State
   static const double _kBossIntroDuration = 2.2;
@@ -148,6 +175,13 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
   @override
   void initState() {
     super.initState();
+    // Lock Story Mode cleanly into Landscape so 6 sculpted touch controls + 352x198 canvas have full room!
+    unawaited(
+      SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]),
+    );
     _shellMode = widget.startDirectlyInDungeon
         ? _DungeonShellMode.playing
         : _DungeonShellMode.title;
@@ -178,21 +212,28 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
     setState(() {
       _campaignSave = loadedCampaign;
       _progress = loadedCampaign.dungeonProgress;
+      _missionTracker.hydrateFromSave(_progress);
       _settings = loadedSettings;
-      _loadChamber(
-        chamberId: _progress.checkpointChamberId,
-        spawnCol: _progress.checkpointCol,
-        spawnRow: _progress.checkpointRow,
-        restoreFullVitals: true,
-      );
+      // Avoid snapping the player back if they already started moving under `startDirectlyInDungeon`
+      final shouldReloadChamber = !_hasPlayerActedSinceBoot ||
+          _shellMode == _DungeonShellMode.title;
+      if (shouldReloadChamber) {
+        _loadChamber(
+          chamberId: _progress.checkpointChamberId,
+          spawnCol: _progress.checkpointCol,
+          spawnRow: _progress.checkpointRow,
+          restoreFullVitals: true,
+        );
+      } else {
+        _player.maxResolveHp = _progress.effectiveMaxResolveMasks;
+        _player.maxCivicSilk = _progress.effectiveMaxSilk;
+      }
     });
     _syncAmbientBgmState();
+    _bootstrapComplete = true;
 
-    // 2. Preload `pixelfx` sprite sheets & student's custom School Lobby character sprite sheet
-    try {
-      await DungeonPixelfxSheetCache.instance.preloadAll();
-      if (mounted) setState(() {});
-    } catch (_) {}
+    // 2. Lazily preload only core VFX + active Act/chamber sheets (reduces peak VRAM from ~55 MB to ~15-24 MB)
+    await _preloadSheetsForChamber(_chamber.spec);
     try {
       final look = widget.playerLook ??
           await AvatarSpriteCache.instance.loadSavedLook(
@@ -211,9 +252,92 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
     }
   }
 
+  /// Resolves heavy situational VFX sheets actually needed by [spec] so unused
+  /// 3–8 MB sheets (`waystone_beam`, `ambush_seal`, `aura_rally`, `boss_phase`, etc.)
+  /// are only decoded in rooms that use them and evicted when leaving.
+  Set<String> _computeExtraVfxKeysForChamber(DungeonChamberSpec spec) {
+    final keys = <String>{};
+    var hasWaystoneOrBench = spec.isBenchSanctuary;
+    var hasAmbush = spec.ambushWaves.isNotEmpty;
+    var hasUnlockable = spec.ambushWaves.isNotEmpty;
+    var hasFlameVent = false;
+
+    for (final row in spec.asciiGrid) {
+      if (!hasWaystoneOrBench && (row.contains('W') || row.contains('B'))) {
+        hasWaystoneOrBench = true;
+      }
+      if (!hasAmbush && row.contains('A')) {
+        hasAmbush = true;
+      }
+      if (!hasUnlockable &&
+          (row.contains('S') ||
+              row.contains('!') ||
+              row.contains('_') ||
+              row.contains('D') ||
+              row.contains('%') ||
+              row.contains('&') ||
+              row.contains('?'))) {
+        hasUnlockable = true;
+      }
+      if (!hasFlameVent && row.contains('E')) {
+        hasFlameVent = true;
+      }
+    }
+
+    final archetypes = <String>{
+      for (final s in spec.enemySpawns) s.archetypeId,
+      for (final w in spec.ambushWaves)
+        for (final s in w.spawns) s.archetypeId,
+    };
+    final isBossRoom = spec.isBossArena || spec.bossId != null;
+
+    if (hasWaystoneOrBench) keys.add('waystone_beam');
+    if (hasAmbush) keys.add('ambush_seal');
+    if (archetypes.contains('tercio_banner_guard')) keys.add('aura_rally');
+    if (isBossRoom) keys.add('boss_phase');
+    if (isBossRoom ||
+        archetypes.contains('spanish_cannon') ||
+        archetypes.contains('bunker_mortar') ||
+        archetypes.contains('crypt_grenadier')) {
+      keys.add('explosion_cannon');
+    }
+    if (hasUnlockable) keys.add('rune_unlock');
+    if (_progress.unlockedSkills.contains(DungeonSilkSkillId.sovereignSunburst)) {
+      keys.add('sunburst');
+    }
+    if (hasFlameVent) keys.add('trap_flame_vent');
+    return keys;
+  }
+
+  Future<void> _preloadSheetsForChamber(DungeonChamberSpec spec) async {
+    final extra = _computeExtraVfxKeysForChamber(spec);
+    final sortedExtra = extra.toList()..sort();
+    final sig = '${spec.actNumber}|${sortedExtra.join(',')}';
+    if (sig == _lastPreloadedSheetSig) return;
+    _lastPreloadedSheetSig = sig;
+    try {
+      await DungeonPixelfxSheetCache.instance.preloadForAct(
+        spec.actNumber,
+        extraVfxKeys: extra,
+      );
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    DungeonWorldPainter.invalidateStaticChamberCache();
+    DungeonPixelfxSheetCache.instance.disposeAll();
     DungeonAudioService.instance.stopBgm();
+    // Restore full portrait + landscape rotation upon leaving Story Mode
+    unawaited(
+      SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]),
+    );
+    _canvasRepaintTick.dispose();
     _ticker.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -249,24 +373,21 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
     required int spawnCol,
     required int spawnRow,
     bool restoreFullVitals = false,
+    bool triggerStoryBeat = false,
   }) {
     final spec = lookupDungeonChamber(chamberId);
-    _chamber = DungeonChamberRuntime(spec);
-
-    // Restore already-unlocked switches/gates & broken secret walls from save!
-    if (_progress.unlockedGateChamberIds.contains(spec.id)) {
-      _chamber.roomGateUnlocked = true;
-    }
-    for (final secretKey in _progress.brokenSecretKeys) {
-      if (secretKey.startsWith('${spec.id}:')) {
-        final coordKey = secretKey.substring(spec.id.length + 1);
-        final br = _chamber.breakables[coordKey];
-        if (br != null) {
-          br.hp = 0;
-          br.brokenOrTriggered = true;
-        }
-      }
-    }
+    final bossAlreadyDefeated =
+        spec.bossId != null && _progress.defeatedBossIds.contains(spec.bossId);
+    _chamber = DungeonChamberRuntime(
+      spec,
+      alreadyBrokenKeys: <String>{
+        ..._progress.brokenSecretKeys,
+        ..._progress.clearedBreakableKeys,
+      },
+      roomGateUnlocked: _progress.unlockedGateChamberIds.contains(spec.id),
+      bossDefeatedInRoom: bossAlreadyDefeated,
+      ambushCleared: _progress.clearedAmbushChamberIds.contains(spec.id),
+    );
 
     final maxResolve = _progress.effectiveMaxResolveMasks;
     final maxSilk = _progress.effectiveMaxSilk;
@@ -306,8 +427,6 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
     _particles.clear();
     _pixelfxVfx.clear();
 
-    final bossAlreadyDefeated =
-        spec.bossId != null && _progress.defeatedBossIds.contains(spec.bossId);
     _enemyManager.spawnForChamber(
       spec,
       bossAlreadyDefeated: bossAlreadyDefeated,
@@ -338,7 +457,58 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
       );
       unawaited(_persistProgress());
     }
+
+    if (triggerStoryBeat) {
+      final beatId = (spec.id == 'act1_c1_shore' &&
+              !_progress.completedStoryBeatIds.contains('story_prologue'))
+          ? 'story_prologue'
+          : spec.entryStorySceneId;
+      if (beatId != null) {
+        _playStoryScene(beatId);
+      }
+    }
     _syncAmbientBgmState();
+    if (_bootstrapComplete) {
+      unawaited(_preloadSheetsForChamber(spec));
+    }
+  }
+
+  /// Launches an interactive portrait cutscene once per story beat ID.
+  void _playStoryScene(String sceneId, {VoidCallback? onComplete}) {
+    final scene = storySceneById(sceneId);
+    if (scene == null || _progress.completedStoryBeatIds.contains(scene.id)) {
+      onComplete?.call();
+      return;
+    }
+    _heldKeys.clear();
+    _touchMoveX = 0.0;
+    _touchMoveY = 0.0;
+    _touchJumpHeld = false;
+    _touchBindHeld = false;
+    _activeStoryScene = scene;
+    _onStorySceneComplete = onComplete;
+    _setShellMode(_DungeonShellMode.storyScene);
+  }
+
+  void _finishActiveStoryScene() {
+    final completed = _activeStoryScene;
+    final callback = _onStorySceneComplete;
+    _activeStoryScene = null;
+    _onStorySceneComplete = null;
+    if (completed != null &&
+        !_progress.completedStoryBeatIds.contains(completed.id)) {
+      _progress = _progress.copyWith(
+        completedStoryBeatIds: <String>{
+          ..._progress.completedStoryBeatIds,
+          completed.id,
+        },
+      );
+      unawaited(_persistProgress());
+    }
+    setState(() {
+      _setShellMode(_DungeonShellMode.playing);
+      callback?.call();
+    });
   }
 
   Future<void> _persistProgress() async {
@@ -368,6 +538,52 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
     _toastTimer = duration;
   }
 
+  void _triggerMilestone({
+    required String title,
+    required String subtitle,
+    Color accentColor = const Color(0xFFFEE761),
+    IconData icon = Icons.auto_awesome_rounded,
+  }) {
+    _milestoneSeq++;
+    _milestoneTitle = title;
+    _milestoneSubtitle = subtitle;
+    _milestoneColor = accentColor;
+    _milestoneIcon = icon;
+  }
+
+  /// Grants Hero XP toward progressive Character Skills (Lv 2..5) and triggers
+  /// an unscaled-time Milestone Celebration banner whenever Alon levels up!
+  void _awardHeroXp(int xpAmount) {
+    if (xpAmount <= 0) return;
+    final res = _progress.grantHeroXp(xpAmount);
+    _progress = res.progress;
+    if (res.leveledUp) {
+      DungeonAudioService.instance.play(DungeonSfxCue.victoryFanfare);
+      _pixelfxVfx.spawnWaystoneBeam(
+        x: _player.centerX,
+        y: _player.bottom,
+        groundY: _player.bottom,
+      );
+      if (res.newlyUnlockedSkills.isNotEmpty) {
+        final sk = res.newlyUnlockedSkills.last;
+        _triggerMilestone(
+          title: 'LEVEL ${_progress.heroLevel} — ${sk.name.toUpperCase()}!',
+          subtitle: '${sk.description} (${sk.controlsHint})',
+          accentColor: sk.badgeColor,
+          icon: Icons.bolt_rounded,
+        );
+      } else {
+        _triggerMilestone(
+          title: 'HERO LEVEL ${_progress.heroLevel}!',
+          subtitle: 'Your Sovereign resolve & combat mastery grow stronger!',
+          accentColor: const Color(0xFFFEE761),
+          icon: Icons.workspace_premium_rounded,
+        );
+      }
+      unawaited(_persistProgress());
+    }
+  }
+
   // ═══════════════════════════════════════════════════════════════════════════
   //  60 FPS FIXED-TIMESTEP GAME LOOP
   // ═══════════════════════════════════════════════════════════════════════════
@@ -394,21 +610,33 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
 
     // 1. Sample unified Keyboard + Mobile Touch Input
     final input = _consumeCurrentFrameInput();
+    if (input.moveX.abs() > 0.1 ||
+        input.jumpJustPressed ||
+        input.dashJustPressed ||
+        input.slashJustPressed ||
+        input.skillJustPressed) {
+      _hasPlayerActedSinceBoot = true;
+    }
 
     // 2. Apply Hit-Stop freeze scale (respects player's Comfort toggle!)
     final simDt = _settings.hitStopEnabled
         ? _combat.hitStop.applyToDt(rawDt)
         : rawDt;
 
-    // 3. Step Fixed-Timestep 2D Platformer Physics
+    // 3. Step Fixed-Timestep 2D Platformer Physics (with Progressive Character Skills & Active Traps!)
     final physEvents = _physics.step(
       dt: simDt,
       player: _player,
       chamber: _chamber,
       input: input,
       hasDoubleJumpCharm: _progress.hasCharmEquipped('double_pogo_boots'),
+      hasDoubleJumpSkill: _progress.hasCharacterSkill(DungeonCharacterSkillId.doubleJump),
+      hasAirDashSkill: _progress.hasCharacterSkill(DungeonCharacterSkillId.jumpDash),
+      hasMeteorLandingSkill:
+          _progress.hasCharacterSkill(DungeonCharacterSkillId.jumpMeteorLanding),
       hasMagnetCharm: _progress.hasCharmEquipped('magnet_shard'),
       hasStalwartWardCharm: _progress.hasCharmEquipped('charter_ward'),
+      worldTimeSec: _worldTimeSec,
     );
     _handlePhysicsEvents(physEvents);
 
@@ -446,14 +674,140 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
     _pixelfxVfx.step(rawDt);
     _camera.update(dt: rawDt, player: _player, spec: _chamber.spec);
 
-    // 7. Check Player Defeat -> Respawn at Sanctuary Bench screen
-    if (_player.resolveHp <= 0 && _shellMode == _DungeonShellMode.playing) {
-      DungeonAudioService.instance.play(DungeonSfxCue.playerHurt);
-      _setShellMode(_DungeonShellMode.defeated);
+    // 6b. Lock-In Trial of Resolve Ambush Arena (Chamber 4 multi-wave encounters)
+    _stepAmbushArena();
+
+    // 6c. Trigger Pre-Boss Story Cutscene when stepping into the Boss Arena threshold
+    if (_chamber.spec.isBossArena &&
+        _chamber.spec.bossId != null &&
+        _enemyManager.activeBoss != null &&
+        _player.centerX >= 74.0 * kDungeonTileSize) {
+      final preSceneId = 'story_pre_${_chamber.spec.bossId!}';
+      if (!_progress.completedStoryBeatIds.contains(preSceneId) &&
+          storySceneById(preSceneId) != null) {
+        _playStoryScene(preSceneId);
+        if (mounted) setState(() {});
+        return;
+      }
     }
 
-    if (mounted) {
+    // 7. Check Player Defeat -> Permanently remove 20% of Shards & Elixirs & persist immediately!
+    if (_player.resolveHp <= 0 && _shellMode == _DungeonShellMode.playing) {
+      final penalty = _progress.applyDeathCommodityPenalty();
+      _progress = penalty.progress;
+      _lastDeathLostShards = penalty.lostShards;
+      _lastDeathLostElixirs = penalty.lostElixirs;
+      unawaited(_persistProgress());
+      DungeonAudioService.instance.play(DungeonSfxCue.playerHurt);
+      _setShellMode(_DungeonShellMode.defeated);
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // 8. Decoupled 60 FPS Canvas Repaint + smart HUD-only setState (~12 Hz or on state change!)
+    _canvasRepaintTick.value++;
+    _hudSyncAccum += rawDt;
+    final bossHp = _enemyManager.activeBoss?.hp ?? -1;
+    final bossStagger = (_enemyManager.activeBoss?.staggerAccum ?? 0.0).round();
+    final hudSig = Object.hash(
+      _shellMode,
+      _player.resolveHp,
+      _player.civicSilk.round(),
+      _progress.archipelagoShards,
+      _progress.elixirCount,
+      _progress.heroLevel,
+      _progress.equippedWeaponId,
+      _nearbyInteract?.label,
+      _toastMessage,
+      _bossIntroTitle,
+      _milestoneSeq,
+      _enemyManager.activeCounterBreakPrompt?.bossId,
+      _chamber.ambushActive,
+      _chamber.ambushWaveIndex,
+      (_chamber.timedGateTimer * 5.0).round(),
+      bossHp,
+      bossStagger,
+      _highlightedGrapple != null,
+      _player.dashCooldownTimer > 0.0,
+      _combat.isChannelingBind,
+    );
+    final animatingHudOverlay =
+        _bossIntroTimer > 0.0 || _chamber.timedGateTimer > 0.0;
+    if (mounted &&
+        (hudSig != _lastHudStateSignature ||
+            (animatingHudOverlay && _hudSyncAccum >= 0.08))) {
+      _lastHudStateSignature = hudSig;
+      _hudSyncAccum = 0.0;
       setState(() {});
+    }
+  }
+
+  void _stepAmbushArena() {
+    if (_chamber.spec.ambushWaves.isEmpty || _chamber.ambushCleared) return;
+    const minArenaX = 66.0 * kDungeonTileSize;
+    const maxArenaX = 120.0 * kDungeonTileSize;
+
+    if (!_chamber.ambushActive) {
+      if (_player.centerX >= 76.0 * kDungeonTileSize &&
+          _player.centerX <= 116.0 * kDungeonTileSize) {
+        _chamber.ambushActive = true;
+        _chamber.ambushWaveIndex = 0;
+        _enemyManager.spawnAdditionalWave(
+          _chamber.spec.ambushWaves[0].spawns,
+          actNumber: _chamber.spec.actNumber,
+        );
+        DungeonAudioService.instance.play(DungeonSfxCue.bossTelegraphHorn);
+        _pixelfxVfx.spawnAmbushSeal(x: _player.centerX, y: _player.centerY);
+        _camera.addShake(3.5 * _settings.screenShakeScale);
+        _showToast(
+          'TRIAL OF RESOLVE • WAVE 1/${_chamber.spec.ambushWaves.length}!',
+          duration: 2.6,
+        );
+      }
+      return;
+    }
+
+    // Clamp player inside energy barriers while Trial of Resolve is active
+    if (_player.x < minArenaX) {
+      _player.x = minArenaX;
+      if (_player.vx < 0) _player.vx = 0;
+    } else if (_player.right > maxArenaX) {
+      _player.x = maxArenaX - _player.width;
+      if (_player.vx > 0) _player.vx = 0;
+    }
+
+    final anyAmbushAlive = _enemyManager.enemies
+        .any((e) => e.isAlive && e.id.contains('_amb_'));
+    if (!anyAmbushAlive) {
+      _chamber.ambushWaveIndex++;
+      if (_chamber.ambushWaveIndex < _chamber.spec.ambushWaves.length) {
+        _enemyManager.spawnAdditionalWave(
+          _chamber.spec.ambushWaves[_chamber.ambushWaveIndex].spawns,
+          actNumber: _chamber.spec.actNumber,
+        );
+        DungeonAudioService.instance.play(DungeonSfxCue.bossTelegraphHorn);
+        _camera.addShake(3.0 * _settings.screenShakeScale);
+        _showToast(
+          'TRIAL OF RESOLVE • WAVE ${_chamber.ambushWaveIndex + 1}/${_chamber.spec.ambushWaves.length}!',
+          duration: 2.4,
+        );
+      } else {
+        _chamber.ambushActive = false;
+        _chamber.ambushCleared = true;
+        _progress = _progress.copyWith(
+          archipelagoShards: _progress.archipelagoShards + 40,
+          clearedAmbushChamberIds: <String>{
+            ..._progress.clearedAmbushChamberIds,
+            _chamber.spec.id,
+          },
+        );
+        DungeonAudioService.instance.play(DungeonSfxCue.victoryFanfare);
+        _emitBurst(_player.centerX, _player.centerY, SpriteCastPalette.endesga32[11], count: 18);
+        _pixelfxVfx.spawnRuneUnlock(x: _player.centerX, y: _player.centerY);
+        _awardHeroXp(55);
+        _showToast('TRIAL OF RESOLVE CONQUERED! +40 SHARDS & +55 HERO XP!', duration: 3.2);
+        unawaited(_persistProgress());
+      }
     }
   }
 
@@ -535,6 +889,62 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
             maxRadiusX: 14.0,
           );
           break;
+        case DungeonPhysicsEventKind.hardLanded:
+          DungeonAudioService.instance.play(DungeonSfxCue.land);
+          _camera.addShake(2.8 * _settings.screenShakeScale);
+          _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[2], count: 9);
+          _pixelfxVfx.spawnFloorShockwave(
+            x: ev.x,
+            groundY: ev.y,
+            color: SpriteCastPalette.endesga32[10],
+            maxRadiusX: 28.0,
+          );
+          break;
+        case DungeonPhysicsEventKind.footstepDust:
+          _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[2], count: 2);
+          break;
+        case DungeonPhysicsEventKind.meteorLanded:
+          DungeonAudioService.instance.play(DungeonSfxCue.crateShatter);
+          DungeonAudioService.instance.play(DungeonSfxCue.slashFinisher);
+          if (_settings.hapticsEnabled) {
+            HapticFeedback.heavyImpact();
+          }
+          _camera.addShake(6.4 * _settings.screenShakeScale);
+          _pixelfxVfx.spawnSlamQuake(
+            x: ev.x,
+            y: ev.y,
+            groundY: ev.y,
+            color: SpriteCastPalette.endesga32[9],
+          );
+          final meteorEvs = <DungeonCombatEvent>[];
+          _combat.triggerMeteorLandingImpact(
+            player: _player,
+            chamber: _chamber,
+            progress: _progress,
+            targets: _enemyManager.aliveCombatTargets,
+            events: meteorEvs,
+          );
+          _handleCombatEvents(meteorEvs);
+          break;
+        case DungeonPhysicsEventKind.trapDartFired:
+          DungeonAudioService.instance.play(DungeonSfxCue.slashLight);
+          final dir = ev.amount >= 0 ? 1 : -1;
+          _combat.projectiles.add(
+            DungeonProjectile(
+              id: 'trap_dart_${_trapDartSeq++}',
+              isPlayerOwned: false,
+              deflectable: true,
+              x: ev.x,
+              y: ev.y,
+              vx: dir * 155.0,
+              vy: 0.0,
+              radius: 3.5,
+              damage: 1,
+              color: SpriteCastPalette.endesga32[8],
+              remainingLifeSec: 2.2,
+            ),
+          );
+          break;
         case DungeonPhysicsEventKind.dashed:
           DungeonAudioService.instance.play(DungeonSfxCue.silkDash);
           _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[18], count: 8);
@@ -556,7 +966,7 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
           break;
         case DungeonPhysicsEventKind.hazardHit:
           DungeonAudioService.instance.play(DungeonSfxCue.playerHurt);
-          _camera.addShake(4.2);
+          _camera.addShake(4.2 * _settings.screenShakeScale);
           _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[8], count: 9);
           break;
         case DungeonPhysicsEventKind.crumbleCollapsed:
@@ -591,8 +1001,34 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
               ),
             );
           }
+          _player.pickupPopTimer = 0.14;
           _emitBurst(ev.x, ev.y, burstColor, count: 6);
-          _pixelfxVfx.spawnPickupSparkle(x: ev.x, y: ev.y, color: burstColor);
+          _pixelfxVfx.spawnPickupGlint(x: ev.x, y: ev.y, color: burstColor);
+          break;
+        case DungeonPhysicsEventKind.waystoneLit:
+          DungeonAudioService.instance.play(DungeonSfxCue.silkBindHeal);
+          _waystoneChamberId = _chamber.spec.id;
+          _waystoneCol = (ev.x / kDungeonTileSize).floor();
+          _waystoneRow = (ev.y / kDungeonTileSize).floor();
+          _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[18], count: 14);
+          _pixelfxVfx.spawnWaystoneBeam(
+            x: ev.x,
+            y: ev.y,
+            groundY: ev.y,
+          );
+          _showToast('WAYSTONE LIT — MID-CHAMBER CHECKPOINT SAVED!', duration: 2.6);
+          break;
+        case DungeonPhysicsEventKind.plateGateUnlocked:
+          DungeonAudioService.instance.play(DungeonSfxCue.gateUnlock);
+          _camera.addShake(2.6 * _settings.screenShakeScale);
+          _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[18], count: 14);
+          _pixelfxVfx.spawnRuneUnlock(x: ev.x, y: ev.y);
+          _awardHeroXp(30);
+          _showToast('COUNTERWEIGHT PLATE TRIGGERED — VAULT UNLOCKED!', duration: 2.8);
+          break;
+        case DungeonPhysicsEventKind.timedGateClosed:
+          DungeonAudioService.instance.play(DungeonSfxCue.shieldClang);
+          _showToast('TIMED GATE SEALED — STRIKE THE BRASS BELL AGAIN!', duration: 2.2);
           break;
       }
     }
@@ -664,6 +1100,13 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
           if (missionUpdate.completedMission != null) {
             final m = missionUpdate.completedMission!;
             DungeonAudioService.instance.play(DungeonSfxCue.victoryFanfare);
+            _awardHeroXp(45);
+            _triggerMilestone(
+              title: 'MISSION COMPLETE!',
+              subtitle: m.completionToast,
+              accentColor: const Color(0xFF63C74D),
+              icon: Icons.flag_rounded,
+            );
             _showToast(m.completionToast, duration: 3.6);
             unawaited(_persistProgress());
             unawaited(LobbyDataService.instance.awardDungeonXp(m.rewardXp));
@@ -734,6 +1177,18 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
             shadeColor: SpriteCastPalette.woodDark,
             count: 9,
           );
+          if (ev.tileKey != null) {
+            final normalizedKey = ev.tileKey!.contains(':')
+                ? ev.tileKey!
+                : '${_chamber.spec.id}:${ev.tileKey}';
+            _progress = _progress.copyWith(
+              clearedBreakableKeys: <String>{
+                ..._progress.clearedBreakableKeys,
+                normalizedKey,
+              },
+            );
+            unawaited(_persistProgress());
+          }
           break;
         case DungeonCombatEventKind.crystalMined:
           DungeonAudioService.instance.play(DungeonSfxCue.crystalMine);
@@ -745,6 +1200,24 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
             shadeColor: SpriteCastPalette.endesga32[16],
             count: 8,
           );
+          if (ev.tileKey != null) {
+            final coordKey = ev.tileKey!.contains(':')
+                ? ev.tileKey!.substring(ev.tileKey!.indexOf(':') + 1)
+                : ev.tileKey!;
+            final br = _chamber.breakables[coordKey];
+            if (br != null && br.brokenOrTriggered) {
+              final normalizedKey = ev.tileKey!.contains(':')
+                  ? ev.tileKey!
+                  : '${_chamber.spec.id}:${ev.tileKey}';
+              _progress = _progress.copyWith(
+                clearedBreakableKeys: <String>{
+                  ..._progress.clearedBreakableKeys,
+                  normalizedKey,
+                },
+              );
+              unawaited(_persistProgress());
+            }
+          }
           break;
         case DungeonCombatEventKind.secretWallBroken:
           if (ev.value > 0) {
@@ -783,6 +1256,7 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
           break;
         case DungeonCombatEventKind.gateUnlocked:
           DungeonAudioService.instance.play(DungeonSfxCue.gateUnlock);
+          _pixelfxVfx.spawnRuneUnlock(x: ev.x, y: ev.y);
           _showToast('CHARTER GATE UNLOCKED!');
           _progress = _progress.copyWith(
             unlockedGateChamberIds: <String>{
@@ -796,6 +1270,13 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
           DungeonAudioService.instance.play(DungeonSfxCue.pogoBounce);
           _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[11], count: 7);
           break;
+        case DungeonCombatEventKind.timedGateOpened:
+          DungeonAudioService.instance.play(DungeonSfxCue.gateUnlock);
+          _pixelfxVfx.spawnRuneUnlock(x: ev.x, y: ev.y);
+          _camera.addShake(2.2 * _settings.screenShakeScale);
+          _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[11], count: 14);
+          _showToast('BRASS BELL RUNG — SPRINT THROUGH THE TIMED GATE! (11s)', duration: 2.6);
+          break;
       }
     }
   }
@@ -803,9 +1284,35 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
   void _handleEnemyEvents(List<DungeonEnemyEvent> events) {
     for (final ev in events) {
       if (ev.sfx != null) DungeonAudioService.instance.play(ev.sfx!);
-      if (ev.shakeIntensity > 0.0) _camera.addShake(ev.shakeIntensity);
+      if (ev.shakeIntensity > 0.0) {
+        _camera.addShake(ev.shakeIntensity * _settings.screenShakeScale);
+      }
+      if (ev.vfxKey != null) {
+        _pixelfxVfx.spawnVfxByKey(
+          ev.vfxKey!,
+          ev.x,
+          ev.y,
+          groundY: ev.y + 8.0,
+        );
+      }
 
-      if (ev.kind == DungeonEnemyEventKind.enemyAttacked &&
+      if (ev.kind == DungeonEnemyEventKind.enemyDefeated) {
+        final arch = lookupDungeonArchetype(ev.archetypeId);
+        _awardHeroXp(ev.isFirstClear ? (arch?.xpReward ?? 24) : 6);
+        if (ev.isFirstClear && ev.entityId.isNotEmpty) {
+          final spawnKey = '${_chamber.spec.id}:${ev.entityId}';
+          if (!_progress.clearedEnemySpawnKeys.contains(spawnKey)) {
+            _progress = _progress.copyWith(
+              clearedEnemySpawnKeys: <String>{
+                ..._progress.clearedEnemySpawnKeys,
+                spawnKey,
+              },
+            );
+            unawaited(_persistProgress());
+          }
+        }
+      } else if (ev.kind == DungeonEnemyEventKind.enemyAttacked &&
+          ev.vfxKey == null &&
           ev.shakeIntensity >= 2.2) {
         _pixelfxVfx.spawnFloorShockwave(
           x: ev.x,
@@ -817,18 +1324,9 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
           ev.message != null) {
         _showToast(ev.message!, duration: 2.2);
         _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[9], count: 16);
-        _pixelfxVfx.spawnHitImpact(
-          x: ev.x,
-          y: ev.y,
-          color: SpriteCastPalette.endesga32[9],
-          isCritOrKill: true,
-        );
-        _pixelfxVfx.spawnFloorShockwave(
-          x: ev.x,
-          groundY: ev.y + 12.0,
-          color: SpriteCastPalette.endesga32[11],
-          maxRadiusX: 48.0,
-        );
+        if (ev.vfxKey == null) {
+          _pixelfxVfx.spawnBossPhaseBurst(x: ev.x, y: ev.y, groundY: ev.y + 12.0);
+        }
       } else if (ev.kind == DungeonEnemyEventKind.bossStaggered) {
         _showToast('STAGGERED! TAP THE CONSTITUTIONAL COUNTER-BREAK!', duration: 3.4);
         _emitBurst(ev.x, ev.y, SpriteCastPalette.endesga32[11], count: 16);
@@ -896,6 +1394,13 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
       defeatedBossIds: nextDefeated,
       unlockedSkills: nextSkills,
     );
+    _awardHeroXp(160);
+    _triggerMilestone(
+      title: 'CHARTER SEAL EARNED!',
+      subtitle: '${act.charterSealName}$skillBanner',
+      accentColor: const Color(0xFFFEE761),
+      icon: Icons.workspace_premium_rounded,
+    );
     await _persistProgress();
 
     // Award Charter Seal Portal XP & Badge!
@@ -918,8 +1423,17 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
     if (!mounted) return;
     setState(() {
       _showToast('${act.charterSealName.toUpperCase()} EARNED!$skillBanner', duration: 3.8);
-      if (clearedFinalBoss) {
-        _shellMode = _DungeonShellMode.altarVictory;
+      final postSceneId = 'story_post_$bossId';
+      if (!_progress.completedStoryBeatIds.contains(postSceneId) &&
+          storySceneById(postSceneId) != null) {
+        _playStoryScene(
+          postSceneId,
+          onComplete: clearedFinalBoss
+              ? () => _setShellMode(_DungeonShellMode.altarVictory)
+              : null,
+        );
+      } else if (clearedFinalBoss) {
+        _setShellMode(_DungeonShellMode.altarVictory);
       }
     });
   }
@@ -1025,9 +1539,7 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
           }
         }
         if (t == DungeonTileType.loreTablet) {
-          final loreId = _chamber.spec.loreTabletIds.isNotEmpty
-              ? _chamber.spec.loreTabletIds.first
-              : null;
+          final loreId = _chamber.spec.loreIdAt(c, r);
           if (loreId != null) {
             return _NearbyInteraction(
               kind: 'lore',
@@ -1057,7 +1569,7 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
           checkpointRow: inter.row,
         );
         unawaited(_persistProgress());
-        setState(() => _shellMode = _DungeonShellMode.benchModal);
+        setState(() => _setShellMode(_DungeonShellMode.benchModal));
         break;
 
       case 'portal':
@@ -1075,16 +1587,16 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
           chamberId: ex.targetRoomId,
           spawnCol: ex.targetSpawnCol,
           spawnRow: ex.targetSpawnRow,
+          triggerStoryBeat: true,
         );
         _showToast(_chamber.spec.title, duration: 2.0);
+        setState(() {});
         break;
 
       case 'chest':
         final chestKey = inter.refId;
         if (chestKey == null || _progress.openedChestIds.contains(chestKey)) return;
-        final rewardId = _chamber.spec.chestRewardIds.isNotEmpty
-            ? _chamber.spec.chestRewardIds.first
-            : null;
+        final rewardId = _chamber.spec.chestRewardIdAt(inter.col, inter.row);
         final reward = rewardId != null ? kDungeonChestRewards[rewardId] : null;
         final nextCharms = Set<String>.from(_progress.unlockedCharmIds);
         if (reward?.unlockCharmId != null) nextCharms.add(reward!.unlockCharmId!);
@@ -1124,6 +1636,15 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
         final lore = inter.refId != null ? kDungeonLoreTablets[inter.refId] : null;
         if (lore != null) {
           DungeonAudioService.instance.play(DungeonSfxCue.secretDiscovered);
+          if (!_progress.discoveredLoreIds.contains(lore.id)) {
+            _progress = _progress.copyWith(
+              discoveredLoreIds: <String>{
+                ..._progress.discoveredLoreIds,
+                lore.id,
+              },
+            );
+            unawaited(_persistProgress());
+          }
           setState(() {
             _activeLoreTablet = lore;
             _setShellMode(_DungeonShellMode.loreModal);
@@ -1193,13 +1714,28 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
       if (wasHeld) return;
 
       if (key == LogicalKeyboardKey.escape) {
-        setState(() {
-          _setShellMode(
-            _shellMode == _DungeonShellMode.playing
-                ? _DungeonShellMode.paused
-                : _DungeonShellMode.playing,
-          );
-        });
+        // Strictly guard Escape so it NEVER bypasses `defeated` (double 20% death penalty!),
+        // `title`, `storyScene`, or `altarVictory`!
+        switch (_shellMode) {
+          case _DungeonShellMode.playing:
+            setState(() => _setShellMode(_DungeonShellMode.paused));
+            break;
+          case _DungeonShellMode.paused:
+          case _DungeonShellMode.benchModal:
+          case _DungeonShellMode.mapOverlay:
+          case _DungeonShellMode.loreModal:
+          case _DungeonShellMode.npcDialogueModal:
+            setState(() => _setShellMode(_DungeonShellMode.playing));
+            break;
+          case _DungeonShellMode.settingsModal:
+            setState(() => _setShellMode(_returnModeFromSettings));
+            break;
+          case _DungeonShellMode.title:
+          case _DungeonShellMode.defeated:
+          case _DungeonShellMode.storyScene:
+          case _DungeonShellMode.altarVictory:
+            break;
+        }
         return;
       }
       if (_settings.matchesKey(DungeonBindAction.openMap, key) &&
@@ -1260,21 +1796,23 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
         body: Stack(
           fit: StackFit.expand,
           children: [
-            // 1. Live 320×180 Pixel-Perfect Dungeon Canvas (Student's Custom Avatar!)
+            // 1. Live 352×198 Pixel-Perfect Dungeon Canvas (Decoupled 60 FPS Repaint!)
             if (_shellMode != _DungeonShellMode.title)
               RepaintBoundary(
                 child: CustomPaint(
                   size: Size.infinite,
                   painter: DungeonWorldPainter(
+                    repaint: _canvasRepaintTick,
                     chamber: _chamber,
                     player: _player,
                     combat: _combat,
                     progress: _progress,
                     camera: _camera,
                     worldTimeSec: _worldTimeSec,
-                    entities: _enemyManager.buildRenderSpecs(),
+                    worldTimeGetter: () => _worldTimeSec,
+                    entitiesGetter: () => _enemyManager.buildRenderSpecs(),
                     particles: _particles,
-                    highlightedGrappleAnchor: _highlightedGrapple,
+                    grappleAnchorGetter: () => _highlightedGrapple,
                     playerAvatarSheet: _playerAvatarSheet,
                     pixelfxVfx: _pixelfxVfx,
                     highGlowQuality: _settings.highGlowQuality,
@@ -1299,7 +1837,7 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
             // 2. Title & Act Select Screen
             if (_shellMode == _DungeonShellMode.title) _buildTitleOverlay(),
 
-            // 3. Diegetic Top HUD + Mission Tracker + Active Boss Bar
+            // 3. Diegetic Top HUD + Mission Tracker + Active Boss Bar + Puzzle/Ambush Pills
             if (_shellMode == _DungeonShellMode.playing)
               Align(
                 alignment: Alignment.topCenter,
@@ -1308,6 +1846,10 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                   progress: _progress,
                   chamber: _chamber.spec,
                   activeBoss: _enemyManager.activeBoss,
+                  timedGateRemainingSec: _chamber.timedGateTimer,
+                  ambushBannerText: _chamber.ambushActive
+                      ? 'TRIAL OF RESOLVE • WAVE ${_chamber.ambushWaveIndex + 1}/${_chamber.spec.ambushWaves.length}'
+                      : null,
                   missionStatusText: _missionTracker.buildHudStatusLine(
                     _chamber.spec.actNumber,
                     _progress,
@@ -1379,7 +1921,16 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                       );
                       if (ev != null) {
                         _handleEnemyEvents(<DungeonEnemyEvent>[ev]);
-                        if (ev.kind == DungeonEnemyEventKind.counterBreakSucceeded) {
+                        if (ev.kind == DungeonEnemyEventKind.counterBreakSucceeded &&
+                            !_progress.counterBreakXpClaimedBossIds
+                                .contains(ev.archetypeId)) {
+                          _progress = _progress.copyWith(
+                            counterBreakXpClaimedBossIds: <String>{
+                              ..._progress.counterBreakXpClaimedBossIds,
+                              ev.archetypeId,
+                            },
+                          );
+                          unawaited(_persistProgress());
                           unawaited(LobbyDataService.instance.awardDungeonXp(75));
                         }
                       }
@@ -1387,6 +1938,16 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                     },
                   ),
                 ),
+              ),
+
+            // 5b. Interactive Story Cutscene & Character Portrait Dialogue Modal!
+            if (_shellMode == _DungeonShellMode.storyScene &&
+                _activeStoryScene != null)
+              DungeonStoryOverlayModal(
+                key: ValueKey<String>(_activeStoryScene!.id),
+                scene: _activeStoryScene!,
+                heroNickname: widget.playerNickname,
+                onComplete: _finishActiveStoryScene,
               ),
 
             // 6. Ergonomic Mobile Touch Controls (Left D-Pad + Right Silksong Arc)
@@ -1413,16 +1974,17 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                     unawaited(LobbyDataService.instance.awardDungeonXp(xp)),
                 onFastTravelToBench: (benchChamberId) {
                   final spec = lookupDungeonChamber(benchChamberId);
+                  setState(() => _setShellMode(_DungeonShellMode.playing));
                   _loadChamber(
                     chamberId: spec.id,
                     spawnCol: spec.defaultSpawnCol,
                     spawnRow: spec.defaultSpawnRow,
                     restoreFullVitals: true,
                   );
-                  setState(() => _shellMode = _DungeonShellMode.playing);
                   _showToast('WARPED TO ${spec.title.toUpperCase()}');
                 },
-                onClose: () => setState(() => _shellMode = _DungeonShellMode.playing),
+                onClose: () =>
+                    setState(() => _setShellMode(_DungeonShellMode.playing)),
               ),
 
             // 8. Standalone Cartographer World Map Overlay
@@ -1438,15 +2000,16 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                 },
                 onFastTravelToBench: (benchChamberId) {
                   final spec = lookupDungeonChamber(benchChamberId);
+                  setState(() => _setShellMode(_DungeonShellMode.playing));
                   _loadChamber(
                     chamberId: spec.id,
                     spawnCol: spec.defaultSpawnCol,
                     spawnRow: spec.defaultSpawnRow,
                     restoreFullVitals: true,
                   );
-                  setState(() => _shellMode = _DungeonShellMode.playing);
                 },
-                onClose: () => setState(() => _shellMode = _DungeonShellMode.playing),
+                onClose: () =>
+                    setState(() => _setShellMode(_DungeonShellMode.playing)),
               ),
 
             // 9. Lore Tablet Modal
@@ -1499,6 +2062,24 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
             // 12. Altar of the 1987 Charter Victory Finale
             if (_shellMode == _DungeonShellMode.altarVictory)
               _buildAltarVictoryOverlay(),
+
+            // 13. Non-Blocking Unscaled-Time Milestone Celebration Banner!
+            if (_milestoneTitle != null)
+              DungeonMilestoneBannerOverlay(
+                key: ValueKey<int>(_milestoneSeq),
+                title: _milestoneTitle!,
+                subtitle: _milestoneSubtitle ?? '',
+                accentColor: _milestoneColor,
+                icon: _milestoneIcon,
+                onFinished: () {
+                  if (mounted) {
+                    setState(() {
+                      _milestoneTitle = null;
+                      _milestoneSubtitle = null;
+                    });
+                  }
+                },
+              ),
           ],
         ),
       ),
@@ -1600,13 +2181,15 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         onPressed: () {
+                          setState(() => _setShellMode(_DungeonShellMode.playing));
                           _loadChamber(
                             chamberId: _progress.checkpointChamberId,
                             spawnCol: _progress.checkpointCol,
                             spawnRow: _progress.checkpointRow,
                             restoreFullVitals: true,
+                            triggerStoryBeat: true,
                           );
-                          setState(() => _shellMode = _DungeonShellMode.playing);
+                          setState(() {});
                         },
                         icon: const Icon(Icons.play_arrow_rounded),
                         label: const Text(
@@ -1704,14 +2287,16 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                       onPressed: unlocked
                           ? () {
                               final entry = lookupDungeonChamber(act.entryChamberId);
+                              setState(() => _setShellMode(_DungeonShellMode.playing));
                               _loadChamber(
                                 chamberId: entry.id,
                                 spawnCol: entry.defaultSpawnCol,
                                 spawnRow: entry.defaultSpawnRow,
                                 restoreFullVitals: true,
+                                triggerStoryBeat: true,
                               );
-                              setState(() => _shellMode = _DungeonShellMode.playing);
                               _showToast('ACT ${act.actNumber}: ${act.title.toUpperCase()}');
+                              setState(() {});
                             }
                           : null,
                     );
@@ -1783,45 +2368,91 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                 ),
               ),
 
-              // 2. Center Dynamic Context INTERACT Button (Bench / Portal / Chest / Lore / NPC!)
+              // 2. Center Dynamic Context INTERACT Button (Gilded Floating Diamond Plaque!)
               if (_nearbyInteract != null)
                 Align(
                   alignment: Alignment.bottomCenter,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 18),
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SpriteCastPalette.endesga32[10],
-                        foregroundColor: SpriteCastPalette.ink,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 9,
-                        ),
-                      ),
-                      onPressed: () => _queuedInteractPress = true,
-                      icon: const Icon(Icons.touch_app_rounded, size: 15),
-                      label: Text(
-                        _nearbyInteract!.label,
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w900,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => _queuedInteractPress = true,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: <Color>[
+                                Color(0xFFFEE761),
+                                Color(0xFFD88B28),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: const Color(0xFFFFF8D6),
+                              width: 1.6,
+                            ),
+                            boxShadow: const <BoxShadow>[
+                              BoxShadow(
+                                color: Color(0x99FEAE34),
+                                blurRadius: 12,
+                                spreadRadius: 0.5,
+                              ),
+                              BoxShadow(
+                                color: Color(0xAA000000),
+                                blurRadius: 6,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.touch_app_rounded,
+                                size: 15,
+                                color: Color(0xFF181425),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _nearbyInteract!.label.toUpperCase(),
+                                style: const TextStyle(
+                                  color: Color(0xFF181425),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
 
-              // 3. Un-cramped Spacious Action & Skill Arc (Drag-customizable in Controls Studio!)
+              // 3. Sculpted Metallic Obsidian-and-Brass Action & Skill Arc (`_SovereignActionButton`)
               placeControl(
                 id: DungeonBindAction.bind,
                 diameter: auxSize,
                 screenW: w,
                 screenH: h,
-                child: _TouchHoldButton(
+                child: _SovereignActionButton(
                   size: auxSize,
                   label: 'BIND',
+                  icon: Icons.spa_rounded,
                   color: SpriteCastPalette.endesga32[12],
-                  onChanged: (down) => _touchBindHeld = down,
+                  ringProgress: _combat.isChannelingBind
+                      ? _combat.bindProgress
+                      : (_player.civicSilk >= 35.0 ? 1.0 : 0.0),
+                  isHighlighted: _combat.isChannelingBind,
+                  onHoldChanged: (down) => _touchBindHeld = down,
                 ),
               ),
               placeControl(
@@ -1829,12 +2460,17 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                 diameter: auxSize,
                 screenW: w,
                 screenH: h,
-                child: _TouchTapButton(
+                child: _SovereignActionButton(
                   size: auxSize,
                   label: 'HOOK',
-                  color: canGrapple
+                  icon: Icons.phishing_rounded,
+                  color: (canGrapple ||
+                          _progress.hasCharacterSkill(
+                              DungeonCharacterSkillId.hookAttack))
                       ? SpriteCastPalette.endesga32[18]
                       : SpriteCastPalette.endesga32[22],
+                  isHighlighted: canGrapple,
+                  ringProgress: canGrapple ? 1.0 : 0.0,
                   onTapDown: () => _queuedGrapplePress = true,
                 ),
               ),
@@ -1843,10 +2479,14 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                 diameter: midSize,
                 screenW: w,
                 screenH: h,
-                child: _TouchTapButton(
+                child: _SovereignActionButton(
                   size: midSize,
                   label: 'SKILL',
+                  icon: Icons.auto_awesome_rounded,
                   color: activeSkill.fxColor,
+                  ringProgress: (_player.civicSilk / activeSkill.silkCost)
+                      .clamp(0.0, 1.0),
+                  isHighlighted: _player.civicSilk >= activeSkill.silkCost,
                   onTapDown: () => _queuedSkillPress = true,
                 ),
               ),
@@ -1855,10 +2495,18 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                 diameter: midSize,
                 screenW: w,
                 screenH: h,
-                child: _TouchTapButton(
+                child: _SovereignActionButton(
                   size: midSize,
                   label: 'DASH',
+                  icon: Icons.flash_on_rounded,
                   color: SpriteCastPalette.endesga32[10],
+                  ringProgress: _player.dashCooldownTimer <= 0.0
+                      ? 1.0
+                      : (1.0 -
+                              (_player.dashCooldownTimer /
+                                  _physics.tunables.dashCooldownSec))
+                          .clamp(0.0, 1.0),
+                  isHighlighted: _player.dashCooldownTimer <= 0.0,
                   onTapDown: () => _queuedDashPress = true,
                 ),
               ),
@@ -1867,10 +2515,15 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                 diameter: slashSize,
                 screenW: w,
                 screenH: h,
-                child: _TouchTapButton(
+                child: _SovereignActionButton(
                   size: slashSize,
-                  label: 'SLASH',
-                  color: SpriteCastPalette.endesga32[8],
+                  label: _progress.equippedWeapon.isRangedBow ? 'SHOOT' : 'SLASH',
+                  icon: _progress.equippedWeapon.isRangedBow
+                      ? Icons.gps_fixed_rounded
+                      : Icons.hardware_rounded,
+                  color: _progress.equippedWeapon.accentColor,
+                  isPrimary: true,
+                  isHighlighted: true,
                   onTapDown: () => _queuedSlashPress = true,
                 ),
               ),
@@ -1879,11 +2532,14 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                 diameter: jumpSize,
                 screenW: w,
                 screenH: h,
-                child: _TouchHoldButton(
+                child: _SovereignActionButton(
                   size: jumpSize,
                   label: 'JUMP',
+                  icon: Icons.keyboard_double_arrow_up_rounded,
                   color: SpriteCastPalette.endesga32[18],
-                  onChanged: (down) {
+                  isPrimary: true,
+                  isHighlighted: _player.isGrounded || _player.doubleJumpAvailable,
+                  onHoldChanged: (down) {
                     _touchJumpHeld = down;
                     if (down) {
                       _queuedJumpPress = true;
@@ -1960,7 +2616,8 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                     backgroundColor: SpriteCastPalette.endesga32[18],
                     foregroundColor: SpriteCastPalette.ink,
                   ),
-                  onPressed: () => setState(() => _shellMode = _DungeonShellMode.playing),
+                  onPressed: () =>
+                      setState(() => _setShellMode(_DungeonShellMode.playing)),
                   child: const Text(
                     'CONTINUE',
                     style: TextStyle(fontWeight: FontWeight.w900),
@@ -2058,6 +2715,12 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
   }
 
   Widget _buildDefeatedOverlay() {
+    final hasLocalWaystone = _waystoneChamberId != null &&
+        _waystoneCol != null &&
+        _waystoneRow != null &&
+        lookupDungeonChamber(_waystoneChamberId!).actNumber ==
+            _chamber.spec.actNumber;
+
     return Material(
       color: SpriteCastPalette.ink.withValues(alpha: 0.90),
       child: Center(
@@ -2081,29 +2744,95 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                 ),
               ),
               const SizedBox(height: 8),
+              // Permanent 20% Commodity Loss Warning Plaque
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xAA3A0C16),
+                  border: Border.all(
+                    color: const Color(0xFFE43B44),
+                    width: 1.3,
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Column(
+                  children: [
+                    const Text(
+                      '20% COMMODITIES PERMANENTLY LOST',
+                      style: TextStyle(
+                        color: Color(0xFFFF7A85),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '- $_lastDeathLostShards Shards  •  - $_lastDeathLostElixirs Elixirs',
+                      style: const TextStyle(
+                        color: Color(0xFFFEE761),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
               const Text(
-                'Your Archipelago Shards, Charms, and Charter Seals remain safe. Rekindle at your last Bahay-Pulungan Sanctuary Bench!',
+                'Your Weapons, Charms, Character Skills, Hero Level, and Charter Seals remain safe. Rekindle at your last lit Waystone or Sanctuary Bench!',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xFFEAD4AA), fontSize: 11),
+                style: TextStyle(color: Color(0xFFEAD4AA), fontSize: 10.5),
               ),
               const SizedBox(height: 16),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: SpriteCastPalette.endesga32[10],
-                  foregroundColor: SpriteCastPalette.ink,
+              if (hasLocalWaystone) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: SpriteCastPalette.endesga32[18],
+                      foregroundColor: SpriteCastPalette.ink,
+                    ),
+                    onPressed: () {
+                      setState(() => _setShellMode(_DungeonShellMode.playing));
+                      _loadChamber(
+                        chamberId: _waystoneChamberId!,
+                        spawnCol: _waystoneCol!,
+                        spawnRow: _waystoneRow!,
+                        restoreFullVitals: true,
+                      );
+                      setState(() {});
+                    },
+                    child: const Text(
+                      'RISE AT LIT WAYSTONE',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
                 ),
-                onPressed: () {
-                  _loadChamber(
-                    chamberId: _progress.checkpointChamberId,
-                    spawnCol: _progress.checkpointCol,
-                    spawnRow: _progress.checkpointRow,
-                    restoreFullVitals: true,
-                  );
-                  setState(() => _shellMode = _DungeonShellMode.playing);
-                },
-                child: const Text(
-                  'RISE AT SANCTUARY BENCH',
-                  style: TextStyle(fontWeight: FontWeight.w900),
+                const SizedBox(height: 8),
+              ],
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: SpriteCastPalette.endesga32[10],
+                    foregroundColor: SpriteCastPalette.ink,
+                  ),
+                  onPressed: () {
+                    setState(() => _setShellMode(_DungeonShellMode.playing));
+                    _loadChamber(
+                      chamberId: _progress.checkpointChamberId,
+                      spawnCol: _progress.checkpointCol,
+                      spawnRow: _progress.checkpointRow,
+                      restoreFullVitals: true,
+                    );
+                    setState(() {});
+                  },
+                  child: const Text(
+                    'RISE AT SANCTUARY BENCH',
+                    style: TextStyle(fontWeight: FontWeight.w900),
+                  ),
                 ),
               ),
             ],
@@ -2160,7 +2889,7 @@ class _SovereignDungeonScreenState extends State<SovereignDungeonScreen>
                       foregroundColor: SpriteCastPalette.ink,
                     ),
                     onPressed: () =>
-                        setState(() => _shellMode = _DungeonShellMode.playing),
+                        setState(() => _setShellMode(_DungeonShellMode.playing)),
                     child: const Text(
                       'KEEP EXPLORING',
                       style: TextStyle(fontWeight: FontWeight.w900),
@@ -2213,43 +2942,197 @@ class _StatChip extends StatelessWidget {
   }
 }
 
-class _TouchTapButton extends StatelessWidget {
+/// Sculpted metallic obsidian-and-brass mobile touch button (`_SovereignActionButton`)
+/// with custom vector icons, tactile `0.90×` scale press flare, inner radial bevel,
+/// and live radial cooldown / silk-ready / channel progress ring!
+class _SovereignActionButton extends StatefulWidget {
   final double size;
   final String label;
+  final IconData icon;
   final Color color;
-  final VoidCallback onTapDown;
+  final bool isPrimary;
+  final bool isHighlighted;
+  final double ringProgress; // 0.0..1.0 radial progress sweep
+  final VoidCallback? onTapDown;
+  final ValueChanged<bool>? onHoldChanged;
 
-  const _TouchTapButton({
+  const _SovereignActionButton({
     required this.size,
     required this.label,
+    required this.icon,
     required this.color,
-    required this.onTapDown,
+    this.isPrimary = false,
+    this.isHighlighted = false,
+    this.ringProgress = 0.0,
+    this.onTapDown,
+    this.onHoldChanged,
   });
 
   @override
+  State<_SovereignActionButton> createState() => _SovereignActionButtonState();
+}
+
+class _SovereignActionButtonState extends State<_SovereignActionButton> {
+  bool _pressed = false;
+
+  void _setPressed(bool down) {
+    if (_pressed != down) {
+      setState(() => _pressed = down);
+    }
+    if (down) {
+      widget.onTapDown?.call();
+    }
+    widget.onHoldChanged?.call(down);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final c = widget.color;
+    final glowAlpha = _pressed
+        ? 0.55
+        : (widget.isHighlighted ? 0.30 : 0.12);
+    final iconSize = (widget.size * 0.34).clamp(13.0, 24.0);
+    final labelSize = (widget.size * 0.155).clamp(7.2, 10.2);
+
     return Listener(
-      onPointerDown: (_) => onTapDown(),
-      child: Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: SpriteCastPalette.ink.withValues(alpha: 0.72),
-          border: Border.all(color: color, width: 2.0),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 9,
-            fontWeight: FontWeight.w900,
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: AnimatedScale(
+        scale: _pressed ? 0.90 : 1.0,
+        duration: const Duration(milliseconds: 65),
+        curve: Curves.easeOutCubic,
+        child: SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: CustomPaint(
+            painter: _SovereignButtonRingPainter(
+              color: c,
+              ringProgress: widget.ringProgress,
+              isPressed: _pressed,
+              isPrimary: widget.isPrimary,
+            ),
+            child: Container(
+              margin: const EdgeInsets.all(2.5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  center: const Alignment(-0.25, -0.35),
+                  radius: 0.95,
+                  colors: <Color>[
+                    _pressed
+                        ? c.withValues(alpha: 0.42)
+                        : const Color(0xE0262D4B),
+                    const Color(0xF00E1222),
+                  ],
+                ),
+                border: Border.all(
+                  color: _pressed
+                      ? Colors.white
+                      : (widget.isPrimary
+                          ? c
+                          : c.withValues(alpha: 0.80)),
+                  width: widget.isPrimary ? 2.0 : 1.5,
+                ),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: c.withValues(alpha: glowAlpha),
+                    blurRadius: _pressed ? 14 : 8,
+                    spreadRadius: _pressed ? 1.0 : 0.0,
+                  ),
+                  const BoxShadow(
+                    color: Color(0xAA000000),
+                    blurRadius: 6,
+                    offset: Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    widget.icon,
+                    size: iconSize,
+                    color: _pressed ? Colors.white : c,
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.clip,
+                    style: TextStyle(
+                      color: _pressed
+                          ? Colors.white
+                          : c.withValues(alpha: 0.95),
+                      fontSize: labelSize,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.4,
+                      height: 1.0,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _SovereignButtonRingPainter extends CustomPainter {
+  final Color color;
+  final double ringProgress;
+  final bool isPressed;
+  final bool isPrimary;
+
+  const _SovereignButtonRingPainter({
+    required this.color,
+    required this.ringProgress,
+    required this.isPressed,
+    required this.isPrimary,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.5, size.height * 0.5);
+    final r = size.width * 0.49;
+
+    // Subtle outer brass bevel halo
+    canvas.drawCircle(
+      center,
+      r,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = (isPrimary
+                ? const Color(0xFFFEE761)
+                : color)
+            .withValues(alpha: isPressed ? 0.85 : 0.28),
+    );
+
+    // Live radial cooldown / silk-ready / bind-channel sweep arc!
+    if (ringProgress > 0.01) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: r),
+        -math.pi * 0.5,
+        math.pi * 2.0 * ringProgress.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round
+          ..color = isPressed ? Colors.white : color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SovereignButtonRingPainter oldDelegate) =>
+      oldDelegate.ringProgress != ringProgress ||
+      oldDelegate.isPressed != isPressed ||
+      oldDelegate.color != color;
 }
 
 /// Multi-touch-safe 360° Virtual Analog Joystick Wheel (`craft-game-floors` UI Floor).
@@ -2372,19 +3255,23 @@ class _JoystickWheelPainter extends CustomPainter {
     final outerR = size.width * 0.46;
     final innerTrackR = size.width * 0.31;
 
-    // 1. Recessed obsidian outer wheel well + beveled brass/slate rim
+    // 1. Recessed obsidian outer wheel well + beveled brass/slate rim + subtle inner radial gradient
+    final outerRect = Rect.fromCircle(center: center, radius: outerR);
     canvas.drawCircle(
       center,
       outerR,
-      Paint()..color = SpriteCastPalette.ink.withValues(alpha: 0.74),
+      Paint()
+        ..shader = const RadialGradient(
+          colors: <Color>[Color(0xD8202740), Color(0xEC0C0F1D)],
+        ).createShader(outerRect),
     );
     canvas.drawCircle(
       center,
       outerR,
       Paint()
         ..color = isActive
-            ? SpriteCastPalette.endesga32[10]
-            : SpriteCastPalette.endesga32[22]
+            ? const Color(0xFFFEE761)
+            : const Color(0xFFD89C3E).withValues(alpha: 0.78)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.2,
     );
@@ -2392,18 +3279,18 @@ class _JoystickWheelPainter extends CustomPainter {
       center,
       innerTrackR,
       Paint()
-        ..color = SpriteCastPalette.endesga32[23].withValues(alpha: 0.65)
+        ..color = const Color(0xFF4C5980).withValues(alpha: 0.65)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2,
     );
 
-    // 2. Crisp 8-way compass ticks around the rim
+    // 2. Crisp 8-way Sovereign Compass Rose ticks around the rim
     final tickPaint = Paint()
-      ..color = SpriteCastPalette.endesga32[21].withValues(alpha: 0.55)
+      ..color = const Color(0xFFD89C3E).withValues(alpha: 0.65)
       ..strokeWidth = 1.4;
     for (var i = 0; i < 8; i++) {
       final a = i * (math.pi / 4.0);
-      final r0 = (i.isEven ? outerR - 6.5 : outerR - 4.5);
+      final r0 = (i.isEven ? outerR - 7.5 : outerR - 4.5);
       canvas.drawLine(
         Offset(center.dx + math.cos(a) * r0, center.dy + math.sin(a) * r0),
         Offset(
@@ -2493,47 +3380,6 @@ class _JoystickWheelPainter extends CustomPainter {
   bool shouldRepaint(covariant _JoystickWheelPainter oldDelegate) {
     return oldDelegate.knobOffset != knobOffset ||
         oldDelegate.isActive != isActive;
-  }
-}
-
-class _TouchHoldButton extends StatelessWidget {
-  final double size;
-  final String label;
-  final Color color;
-  final ValueChanged<bool> onChanged;
-
-  const _TouchHoldButton({
-    required this.size,
-    required this.label,
-    required this.color,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: (_) => onChanged(true),
-      onPointerUp: (_) => onChanged(false),
-      onPointerCancel: (_) => onChanged(false),
-      child: Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: SpriteCastPalette.ink.withValues(alpha: 0.72),
-          border: Border.all(color: color, width: 2.0),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 9,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ),
-    );
   }
 }
 

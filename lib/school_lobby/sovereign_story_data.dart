@@ -2124,7 +2124,10 @@ class SovereignCampaignSave {
   /// Merges this local save with a cloud [other] save by unioning earned seals,
   /// unlocked Saligang Tala entries, defeated entities, solved puzzles, and taking
   /// the furthest act progression so switching devices never regresses Story Mode.
-  SovereignCampaignSave mergeWith(SovereignCampaignSave other) {
+  SovereignCampaignSave mergeWith(
+    SovereignCampaignSave other, {
+    bool preferOtherSnapshot = false,
+  }) {
     final mergedMaxHp = maxCivicResolveHp >= other.maxCivicResolveHp
         ? maxCivicResolveHp
         : other.maxCivicResolveHp;
@@ -2152,7 +2155,10 @@ class SovereignCampaignSave {
       civicResolveHp: mergedHp,
       maxCivicResolveHp: mergedMaxHp,
       completedAltarEnding: completedAltarEnding || other.completedAltarEnding,
-      dungeonProgress: dungeonProgress.mergeWith(other.dungeonProgress),
+      dungeonProgress: dungeonProgress.mergeWith(
+        other.dungeonProgress,
+        preferOtherSnapshot: preferOtherSnapshot,
+      ),
     );
   }
 
