@@ -1103,6 +1103,15 @@ class DungeonCombatEngine {
     player.isGrounded = false;
     player.invulnTimer = math.max(player.invulnTimer, 0.35);
     player.facing = best.hitbox.center.dx >= player.centerX ? 1 : -1;
+    events.add(
+      DungeonCombatEvent(
+        kind: DungeonCombatEventKind.skillCast,
+        x: player.centerX,
+        y: player.centerY,
+        shakeIntensity: 1.6,
+        targetId: best.id,
+      ),
+    );
     return true;
   }
 
