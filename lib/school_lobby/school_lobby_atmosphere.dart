@@ -340,166 +340,376 @@ class SchoolLobbyAtmospherePainter {
     required bool isNight,
     required Set<PlayerSportActivity> activeSports,
   }) {
-    // 1. SEPAK TAKRAW COURT (Top-Left `168, 192, 464, 244`)
-    const sepakRect = Rect.fromLTWH(168, 192, 464, 244);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(sepakRect, const Radius.circular(6)),
-      Paint()
-        ..color = isNight ? const Color(0xFF9A3412) : const Color(0xFFC2410C),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(sepakRect.deflate(6), const Radius.circular(4)),
-      Paint()
-        ..color = isNight ? const Color(0xFF1E3A5F) : const Color(0xFF0284C7),
-    );
+    final lineShadow = Paint()
+      ..color = Colors.black.withValues(alpha: 0.24)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2;
     final linePaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.88)
+      ..color = Colors.white.withValues(alpha: 0.94)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
-    canvas.drawRect(sepakRect.deflate(12), linePaint);
-    // Service circles & quarter circles
-    canvas.drawCircle(const Offset(290, 314), 16, linePaint);
-    canvas.drawCircle(const Offset(510, 314), 16, linePaint);
-    // Center elevated Takraw net
-    canvas.drawLine(
-      const Offset(400, 198),
-      const Offset(400, 430),
-      Paint()
-        ..color = const Color(0xFFF8FAFC)
-        ..strokeWidth = 3.2,
+
+    // ── 1. HD SEPAK TAKRAW COURT (Top-Left `168, 192, 464, 244`) ──────────
+    const sepakRect = Rect.fromLTWH(168, 192, 464, 244);
+    // Grounded arena mat outer drop shadow
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(sepakRect.shift(const Offset(0, 5)), const Radius.circular(9)),
+      Paint()..color = Colors.black.withValues(alpha: 0.28),
     );
-    for (var ny = 204.0; ny < 428.0; ny += 12) {
+    // Terracotta tournament run-off border with directional gradient
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(sepakRect, const Radius.circular(8)),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          sepakRect.topLeft,
+          sepakRect.bottomRight,
+          isNight
+              ? const [Color(0xFFB45309), Color(0xFF7C2D12)]
+              : const [Color(0xFFEA580C), Color(0xFF9A3412)],
+        ),
+    );
+    // Vibrant Royal-Cerulean SEA Games playable deck with stadium spotlight sheen
+    final sepakInner = sepakRect.deflate(8);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(sepakInner, const Radius.circular(5)),
+      Paint()
+        ..shader = ui.Gradient.radial(
+          sepakInner.center,
+          sepakInner.width * 0.62,
+          isNight
+              ? const [Color(0xFF1D4ED8), Color(0xFF172554)]
+              : const [Color(0xFF0EA5E9), Color(0xFF0369A1)],
+        ),
+    );
+    // Subtle HD court traction micro-stripes
+    final stripePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.045)
+      ..strokeWidth = 1.0;
+    for (var sx = sepakInner.left + 16; sx < sepakInner.right; sx += 24) {
+      canvas.drawLine(
+        Offset(sx, sepakInner.top),
+        Offset(sx, sepakInner.bottom),
+        stripePaint,
+      );
+    }
+    // Crisp beveled court perimeter + center line + Tekong service circles + quarter-circle feeder arcs!
+    final sepakPlay = sepakRect.deflate(14);
+    canvas.drawRect(sepakPlay.shift(const Offset(0, 1.2)), lineShadow);
+    canvas.drawRect(sepakPlay, linePaint);
+    // Left & Right Tekong service circles
+    canvas.drawCircle(const Offset(290, 314), 17, lineShadow);
+    canvas.drawCircle(const Offset(290, 314), 17, linePaint);
+    canvas.drawCircle(const Offset(510, 314), 17, lineShadow);
+    canvas.drawCircle(const Offset(510, 314), 17, linePaint);
+    // Authentic front-net Feeder quarter-circle arcs (`r = 26`)!
+    canvas.drawArc(
+      Rect.fromCircle(center: const Offset(400, 206), radius: 26),
+      0.0,
+      math.pi,
+      false,
+      linePaint,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: const Offset(400, 422), radius: 26),
+      math.pi,
+      math.pi,
+      false,
+      linePaint,
+    );
+    // 3D Net Shadow + Tensioned Dark-Weave Mesh + Bright Gold-White Top Tape + Steel Stanchions
+    canvas.drawLine(
+      const Offset(405, 200),
+      const Offset(405, 432),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.34)
+        ..strokeWidth = 5.0,
+    );
+    canvas.drawRect(
+      const Rect.fromLTWH(396, 198, 8, 232),
+      Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.62),
+    );
+    for (var ny = 202.0; ny < 428.0; ny += 8) {
       canvas.drawLine(
         Offset(396, ny),
         Offset(404, ny),
         Paint()
-          ..color = const Color(0xFFCBD5E1).withValues(alpha: 0.65)
+          ..color = const Color(0xFFE2E8F0).withValues(alpha: 0.55)
           ..strokeWidth = 1.0,
       );
     }
-    // Posts
-    canvas.drawCircle(
+    canvas.drawLine(
       const Offset(400, 198),
-      4.5,
-      Paint()..color = const Color(0xFF475569),
-    );
-    canvas.drawCircle(
       const Offset(400, 430),
-      4.5,
-      Paint()..color = const Color(0xFF475569),
+      Paint()
+        ..color = const Color(0xFFFEF9C3)
+        ..strokeWidth = 3.2,
     );
+    for (final py in const [196.0, 432.0]) {
+      canvas.drawCircle(
+        Offset(402, py + 2),
+        6.0,
+        Paint()..color = Colors.black.withValues(alpha: 0.35),
+      );
+      canvas.drawCircle(
+        Offset(400, py),
+        5.5,
+        Paint()..color = const Color(0xFF334155),
+      );
+      canvas.drawCircle(
+        Offset(398.8, py - 1.2),
+        2.0,
+        Paint()..color = const Color(0xFFCBD5E1),
+      );
+    }
 
-    // 2. BADMINTON COURT (Bottom-Left `168, 556, 464, 252`)
+    // ── 2. HD BADMINTON COURT (Bottom-Left `168, 556, 464, 252`) ──────────
     const badmRect = Rect.fromLTWH(168, 556, 464, 252);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(badmRect, const Radius.circular(6)),
-      Paint()
-        ..color = isNight ? const Color(0xFF064E3B) : const Color(0xFF059669),
+      RRect.fromRectAndRadius(badmRect.shift(const Offset(0, 5)), const Radius.circular(9)),
+      Paint()..color = Colors.black.withValues(alpha: 0.28),
     );
-    canvas.drawRect(badmRect.deflate(12), linePaint);
-    // Doubles sidelines & short service lines
+    // Deep forest outer mat border
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(badmRect, const Radius.circular(8)),
+      Paint()
+        ..color = isNight ? const Color(0xFF022C22) : const Color(0xFF047857),
+    );
+    // BWF Tournament Emerald-Jade Mat with overhead arena spotlight gradient!
+    final badmInner = badmRect.deflate(6);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(badmInner, const Radius.circular(5)),
+      Paint()
+        ..shader = ui.Gradient.radial(
+          badmInner.center,
+          badmInner.width * 0.64,
+          isNight
+              ? const [Color(0xFF065F46), Color(0xFF022C22)]
+              : const [Color(0xFF10B981), Color(0xFF047857)],
+        ),
+    );
+    // Subtle HD mat sheen bands
+    for (var bx = badmInner.left + 20; bx < badmInner.right; bx += 28) {
+      canvas.drawLine(
+        Offset(bx, badmInner.top),
+        Offset(bx, badmInner.bottom),
+        stripePaint,
+      );
+    }
+    final badmPlay = badmRect.deflate(12);
+    canvas.drawRect(badmPlay.shift(const Offset(0, 1.2)), lineShadow);
+    canvas.drawRect(badmPlay, linePaint);
+    // Singles/Doubles tramlines, short service lines & back doubles service lines!
     canvas.drawLine(const Offset(180, 586), const Offset(620, 586), linePaint);
     canvas.drawLine(const Offset(180, 778), const Offset(620, 778), linePaint);
+    canvas.drawLine(const Offset(202, 568), const Offset(202, 796), linePaint);
+    canvas.drawLine(const Offset(598, 568), const Offset(598, 796), linePaint);
     canvas.drawLine(const Offset(346, 568), const Offset(346, 796), linePaint);
     canvas.drawLine(const Offset(454, 568), const Offset(454, 796), linePaint);
     canvas.drawLine(const Offset(180, 682), const Offset(346, 682), linePaint);
     canvas.drawLine(const Offset(454, 682), const Offset(620, 682), linePaint);
-    // Center Badminton net
+    // 3D Badminton Net with mesh shadow, crisp diamond weave & steel posts
+    canvas.drawLine(
+      const Offset(405, 564),
+      const Offset(405, 804),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.30)
+        ..strokeWidth = 4.5,
+    );
+    canvas.drawRect(
+      const Rect.fromLTWH(397, 562, 6, 240),
+      Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.45),
+    );
+    for (var ny = 566.0; ny < 800.0; ny += 8) {
+      canvas.drawLine(
+        Offset(397, ny),
+        Offset(403, ny),
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.48)
+          ..strokeWidth = 0.9,
+      );
+    }
     canvas.drawLine(
       const Offset(400, 562),
       const Offset(400, 802),
       Paint()
         ..color = Colors.white
-        ..strokeWidth = 2.8,
+        ..strokeWidth = 3.0,
     );
+    for (final py in const [560.0, 804.0]) {
+      canvas.drawCircle(
+        Offset(400, py),
+        5.0,
+        Paint()..color = const Color(0xFF1E293B),
+      );
+      canvas.drawCircle(
+        Offset(399, py - 1),
+        1.8,
+        Paint()..color = const Color(0xFFE2E8F0),
+      );
+    }
 
-    // 3. TABLE TENNIS COURT (Relocated cleanly to Top-Right Wing `800, 184, 384, 256` — 100% clear of pathways!)
-    const ttFloor = Rect.fromLTWH(800, 184, 384, 256);
+    // ── 3. ENLARGED HD TABLE TENNIS ARENA (`768, 160, 520, 292`) ──────────
+    // Over 5× larger Tournament Ping-Pong Table (`916, 224, 224, 160`) — crisp HD arcade centerpiece!
+    const ttFloor = Rect.fromLTWH(768, 160, 520, 292);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(ttFloor, const Radius.circular(8)),
-      Paint()
-        ..color = isNight
-            ? const Color(0xFF3F1D2E)
-            : const Color(0xFF9F1239).withValues(alpha: 0.78),
+      RRect.fromRectAndRadius(ttFloor.shift(const Offset(0, 5)), const Radius.circular(10)),
+      Paint()..color = Colors.black.withValues(alpha: 0.30),
     );
+    // ITTF Arena Crimson-Ruby Border & Cushioned Mat with Arena Spotlight Radial Glow!
     canvas.drawRRect(
-      RRect.fromRectAndRadius(ttFloor.deflate(6), const Radius.circular(6)),
+      RRect.fromRectAndRadius(ttFloor, const Radius.circular(10)),
       Paint()
-        ..color = isNight
-            ? const Color(0xFF4C1D35)
-            : const Color(0xFFBE123C).withValues(alpha: 0.72),
+        ..color = isNight ? const Color(0xFF4C0519) : const Color(0xFF881337),
     );
+    final ttInner = ttFloor.deflate(7);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(ttFloor.deflate(6), const Radius.circular(6)),
+      RRect.fromRectAndRadius(ttInner, const Radius.circular(7)),
       Paint()
-        ..color = const Color(0xFFF8FAFC).withValues(alpha: 0.78)
+        ..shader = ui.Gradient.radial(
+          ttInner.center,
+          ttInner.width * 0.62,
+          isNight
+              ? const [Color(0xFF881337), Color(0xFF3F0D22)]
+              : const [Color(0xFFE11D48), Color(0xFF9F1239)],
+        ),
+    );
+    // Crisp tournament arena surround line
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(ttFloor.deflate(10), const Radius.circular(6)),
+      Paint()
+        ..color = const Color(0xFFF8FAFC).withValues(alpha: 0.82)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0,
     );
 
-    // 3/4-Perspective Pixel-Art Tournament Ping-Pong Table (`938..1046, 280..344`)
-    const tableRect = Rect.fromLTWH(938, 280, 108, 64);
-    final pxFill = Paint()..isAntiAlias = false;
-    // Soft grounded table shadow
+    // ENLARGED HD 3D TOURNAMENT PING-PONG TABLE (`916..1140, 224..384` -> 224×160 px!)
+    const tableRect = Rect.fromLTWH(916, 224, 224, 160);
+    // Grounded soft 3D shadow directly beneath the big table
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(936, 296, 112, 62),
-        const Radius.circular(6),
+        const Rect.fromLTWH(912, 244, 232, 164),
+        const Radius.circular(8),
       ),
-      Paint()..color = Colors.black.withValues(alpha: 0.36),
+      Paint()..color = Colors.black.withValues(alpha: 0.38),
     );
-    // Steel folding legs, center wheel chassis & crossbar
-    pxFill.color = const Color(0xFF0F172A);
-    canvas.drawRect(const Rect.fromLTWH(946, 342, 6, 14), pxFill);
-    canvas.drawRect(const Rect.fromLTWH(1032, 342, 6, 14), pxFill);
-    canvas.drawRect(const Rect.fromLTWH(986, 342, 12, 12), pxFill);
-    pxFill.color = const Color(0xFF475569);
-    canvas.drawRect(const Rect.fromLTWH(952, 348, 80, 3), pxFill);
-    // Thick dark-navy tabletop side apron (3D table depth!)
-    pxFill.color = const Color(0xFF0F172A);
-    canvas.drawRect(const Rect.fromLTWH(938, 340, 108, 7), pxFill);
-    pxFill.color = const Color(0xFF1E3A8A);
-    canvas.drawRect(const Rect.fromLTWH(939, 340, 106, 4), pxFill);
-    // Crisp Royal-Blue matte tournament tabletop surface + subtle top-left directional sheen
-    pxFill.color = const Color(0xFF1D4ED8);
-    canvas.drawRect(tableRect, pxFill);
-    pxFill.color = const Color(0xFF2563EB);
-    canvas.drawRect(const Rect.fromLTWH(940, 282, 104, 24), pxFill);
-    // Crisp white perimeter court lines & center doubles line
+    // Heavy-duty steel folding undercarriage, legs, crossbar & castor wheels!
+    final metalDark = Paint()..color = const Color(0xFF0F172A);
+    final metalMid = Paint()..color = const Color(0xFF475569);
+    canvas.drawRect(const Rect.fromLTWH(930, 384, 10, 22), metalDark);
+    canvas.drawRect(const Rect.fromLTWH(1116, 384, 10, 22), metalDark);
+    canvas.drawRect(const Rect.fromLTWH(1018, 384, 20, 18), metalDark);
+    canvas.drawRect(const Rect.fromLTWH(940, 394, 176, 5), metalMid);
+    canvas.drawCircle(const Offset(1022, 404), 4.0, metalMid);
+    canvas.drawCircle(const Offset(1034, 404), 4.0, metalMid);
+
+    // 3D Beveled Table Side Apron (deep navy + metallic trim stripe)
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(916, 380, 224, 14),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFF0F172A),
+    );
     canvas.drawRect(
-      tableRect.deflate(3),
+      const Rect.fromLTWH(918, 381, 220, 6),
+      Paint()..color = const Color(0xFF1E3A8A),
+    );
+    canvas.drawRect(
+      const Rect.fromLTWH(918, 387, 220, 2),
+      Paint()..color = const Color(0xFF38BDF8).withValues(alpha: 0.55),
+    );
+
+    // HD ITTF Royal-Blue Matte Tabletop with Diagonal Stadium Light Reflection!
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(tableRect, const Radius.circular(3)),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          tableRect.topLeft,
+          tableRect.bottomRight,
+          isNight
+              ? const [Color(0xFF1E40AF), Color(0xFF172554)]
+              : const [Color(0xFF2563EB), Color(0xFF1D4ED8), Color(0xFF1E3A8A)],
+          isNight ? const [0.0, 1.0] : const [0.0, 0.55, 1.0],
+        ),
+    );
+    // Subtle diagonal overhead stadium specular highlight ribbon across tabletop
+    final sheenPath = Path()
+      ..moveTo(936, 226)
+      ..lineTo(1002, 226)
+      ..lineTo(954, 382)
+      ..lineTo(918, 382)
+      ..close();
+    canvas.drawPath(
+      sheenPath,
+      Paint()..color = Colors.white.withValues(alpha: isNight ? 0.05 : 0.10),
+    );
+    // Crisp beveled outer metallic frame + tournament white border + center doubles stripe!
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(tableRect, const Radius.circular(3)),
+      Paint()
+        ..color = const Color(0xFF93C5FD).withValues(alpha: 0.72)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    canvas.drawRect(
+      tableRect.deflate(5),
       Paint()
         ..color = const Color(0xFFF8FAFC)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
-        ..isAntiAlias = false,
+        ..strokeWidth = 2.6,
     );
     canvas.drawLine(
-      const Offset(941, 312),
-      const Offset(1043, 312),
+      const Offset(921, 304),
+      const Offset(1135, 304),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.78)
-        ..strokeWidth = 1.4
-        ..isAntiAlias = false,
+        ..color = Colors.white.withValues(alpha: 0.88)
+        ..strokeWidth = 1.8,
     );
-    // Elevated 3D Ping-Pong Mesh Net + Steel Clamps (posts slightly overhanging top & bottom)
-    pxFill.color = const Color(0xFF0F172A);
-    canvas.drawRect(const Rect.fromLTWH(989, 272, 6, 6), pxFill);
-    canvas.drawRect(const Rect.fromLTWH(989, 344, 6, 6), pxFill);
-    pxFill.color = const Color(0xFF1E293B).withValues(alpha: 0.72);
-    canvas.drawRect(const Rect.fromLTWH(990, 276, 4, 70), pxFill);
-    // Crisp white top net tape + horizontal mesh rungs
-    pxFill.color = const Color(0xFFF8FAFC);
-    canvas.drawRect(const Rect.fromLTWH(991, 274, 2, 74), pxFill);
-    pxFill.color = const Color(0xFFCBD5E1).withValues(alpha: 0.75);
-    for (var ny = 280.0; ny <= 342.0; ny += 6.0) {
-      canvas.drawRect(Rect.fromLTWH(989, ny, 6, 1.2), pxFill);
+
+    // Elevated HD 3D Ping-Pong Mesh Net + Steel Clamp Brackets (`x = 1028`, `y = 214..394`)!
+    // Cast net shadow onto blue tabletop
+    canvas.drawRect(
+      const Rect.fromLTWH(1031, 224, 6, 160),
+      Paint()..color = Colors.black.withValues(alpha: 0.28),
+    );
+    // Steel screw-clamp brackets top & bottom
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(1023, 212, 10, 12),
+        const Radius.circular(2),
+      ),
+      metalDark,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(1023, 384, 10, 12),
+        const Radius.circular(2),
+      ),
+      metalDark,
+    );
+    // Taut dark nylon mesh webbing + crisp woven rungs + pure white top net tape!
+    canvas.drawRect(
+      const Rect.fromLTWH(1024, 218, 8, 172),
+      Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.72),
+    );
+    for (var ny = 222.0; ny <= 386.0; ny += 6.0) {
+      canvas.drawLine(
+        Offset(1024, ny),
+        Offset(1032, ny),
+        Paint()
+          ..color = const Color(0xFFCBD5E1).withValues(alpha: 0.65)
+          ..strokeWidth = 1.0,
+      );
     }
+    canvas.drawRect(
+      const Rect.fromLTWH(1026.5, 216, 3.0, 176),
+      Paint()..color = const Color(0xFFF8FAFC),
+    );
 
     // Subtle inlaid hardwood court crests (non-intrusive architectural floor paint!)
     _paintCourtInlayTitle(canvas, 'SEPAK TAKRAW • 3v3', const Offset(400, 180));
     _paintCourtInlayTitle(canvas, 'BADMINTON • 1v1 / 2v2', const Offset(400, 544));
-    _paintCourtInlayTitle(canvas, 'TABLE TENNIS • 1v1', const Offset(992, 172));
+    _paintCourtInlayTitle(canvas, 'TABLE TENNIS • 1v1', const Offset(1028, 148));
   }
 
   static void _paintCourtInlayTitle(Canvas canvas, String text, Offset center) {
@@ -1699,9 +1909,9 @@ class SchoolLobbyAtmospherePainter {
         break;
       case LobbyRoomId.sportsComplex:
         lamps.addAll(const [
-          (pos: Offset(400, 314), radius: 280, color: Color(0xFFE0F2FE)),
-          (pos: Offset(400, 682), radius: 280, color: Color(0xFFE0F2FE)),
-          (pos: Offset(950, 496), radius: 250, color: Color(0xFFE0F2FE)),
+          (pos: Offset(400, 314), radius: 295, color: Color(0xFFE0F2FE)),
+          (pos: Offset(400, 682), radius: 295, color: Color(0xFFE0F2FE)),
+          (pos: Offset(1028, 306), radius: 320, color: Color(0xFFE0F2FE)),
         ]);
         break;
       case LobbyRoomId.southPromenade:

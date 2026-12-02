@@ -16,6 +16,7 @@ import 'lobby_presence_service.dart';
 import 'lobby_radio_service.dart';
 import 'lobby_shop_service.dart';
 import 'lobby_sports_engine.dart';
+import 'lobby_sports_gear.dart';
 import 'lobby_sports_lan_service.dart';
 import 'school_lobby_atmosphere.dart';
 import 'school_lobby_avatar.dart';
@@ -940,10 +941,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     final wasWalking = _playerIsWalking;
     _playerIsWalking = walking;
 
-    // 2. Smooth Vertical Sports Camera Rig (Unity `craft-game-floors` safe-area framing):
-    //    Rotates the active court into a Vertical View (`±90°`, YOUR team always at the bottom facing UP,
-    //    opponent at the top, net horizontal across mid-court) inside the clear viewport strictly BELOW
-    //    the dedicated top scoreboard bar — ZERO score overlap on ANY phone or tablet!
+    // 2. Responsive HD Sports Camera Rig (Portrait = Vertical Court View `±90°`;
+    //    Landscape = Full-Widescreen Horizontal Broadcast View `0°` so courts NEVER shrink!):
     final prevCamera = _cameraCenter;
     final prevZoom = _cameraZoom;
     final prevRot = _cameraRotationRad;
@@ -951,34 +950,51 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
         ? _lastViewportSize
         : _lastCanvasViewportSize;
     if (activeSportsMatch != null && !activeCanvasSize.isEmpty) {
-      final localTeam = sportsSvc.localPlayerSlot?.team ?? 0;
-      final targetRot = localTeam == 1 ? (math.pi / 2) : (-math.pi / 2);
-      _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, targetRot, 0.22)!;
-
-      final court = activeSportsMatch.courtBounds.inflate(32.0);
       final isLandCanvas = activeCanvasSize.width > activeCanvasSize.height;
-      // Reserve clean bottom band for joystick & Unity skill buttons so baseline stays fully visible!
-      final bottomControlsReservePx = isLandCanvas ? 44.0 : 124.0;
-      final availW = math.max(160.0, activeCanvasSize.width - 20.0);
-      final availH = math.max(
-        170.0,
-        activeCanvasSize.height - bottomControlsReservePx - 14.0,
-      );
-      // In Vertical View (`±90°`), world `court.height` spans Screen Width and `court.width` spans Screen Height!
-      final fitX = availW / court.height;
-      final fitY = availH / court.width;
-      final targetCourtZoom = math.min(fitX, fitY).clamp(0.82, 2.25);
+      final localTeam = sportsSvc.localPlayerSlot?.team ?? 0;
 
-      // Shift court slightly UP inside the canvas (away from bottom thumb controls) along Screen-UP (`worldUp`)!
-      final worldUp = Offset(
-        -math.sin(targetRot),
-        -math.cos(targetRot),
-      );
-      final shiftWorld = (bottomControlsReservePx * 0.46) / targetCourtZoom;
-      final targetCenter = court.center - worldUp * shiftWorld;
-      _cameraZoom = ui.lerpDouble(_cameraZoom, targetCourtZoom, 0.16)!;
-      _cameraCenter =
-          Offset.lerp(_cameraCenter, targetCenter, 0.18) ?? targetCenter;
+      if (isLandCanvas) {
+        // LANDSCAPE WIDESCREEN: Keep horizontal (`0°`) so the ENTIRE court fills the wide screen huge & HD!
+        _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, 0.0, 0.24)!;
+        if (_cameraRotationRad.abs() <= 0.004) _cameraRotationRad = 0.0;
+
+        final court = activeSportsMatch.courtBounds.inflate(16.0);
+        final availW = math.max(240.0, activeCanvasSize.width - 26.0);
+        final availH = math.max(170.0, activeCanvasSize.height - 14.0);
+        final fitX = availW / court.width;
+        final fitY = availH / court.height;
+        final targetCourtZoom = math.min(fitX, fitY).clamp(1.02, 2.65);
+
+        _cameraZoom = ui.lerpDouble(_cameraZoom, targetCourtZoom, 0.16)!;
+        _cameraCenter =
+            Offset.lerp(_cameraCenter, court.center, 0.18) ?? court.center;
+      } else {
+        // PORTRAIT PHONE: Smooth Vertical Court View (`±90°`, YOUR team always at the bottom facing UP!)
+        final targetRot = localTeam == 1 ? (math.pi / 2) : (-math.pi / 2);
+        _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, targetRot, 0.22)!;
+
+        final court = activeSportsMatch.courtBounds.inflate(22.0);
+        const bottomControlsReservePx = 118.0;
+        final availW = math.max(170.0, activeCanvasSize.width - 14.0);
+        final availH = math.max(
+          180.0,
+          activeCanvasSize.height - bottomControlsReservePx - 10.0,
+        );
+        // In Vertical View (`±90°`), world `court.height` spans Screen Width and `court.width` spans Screen Height!
+        final fitX = availW / court.height;
+        final fitY = availH / court.width;
+        final targetCourtZoom = math.min(fitX, fitY).clamp(0.88, 2.50);
+
+        final worldUp = Offset(
+          -math.sin(targetRot),
+          -math.cos(targetRot),
+        );
+        final shiftWorld = (bottomControlsReservePx * 0.45) / targetCourtZoom;
+        final targetCenter = court.center - worldUp * shiftWorld;
+        _cameraZoom = ui.lerpDouble(_cameraZoom, targetCourtZoom, 0.16)!;
+        _cameraCenter =
+            Offset.lerp(_cameraCenter, targetCenter, 0.18) ?? targetCenter;
+      }
     } else {
       if (_cameraRotationRad.abs() > 0.004) {
         _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, 0.0, 0.22)!;
@@ -2584,17 +2600,39 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                     )
                   : Column(
                       children: [
-                        // Dedicated Top Scoreboard Bar strictly OUTSIDE the court viewport during active matches (ZERO court overlap!)
+                        // Dedicated High-Contrast Broadcast Scoreboard Bar strictly OUTSIDE the court viewport (ALWAYS visible, ZERO overlap!)
                         if (activeSportsMatch != null)
                           Container(
                             width: double.infinity,
-                            color: const Color(0xFF090E1A),
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(0xFF0F1D3A),
+                                  Color(0xFF0B1324),
+                                  Color(0xFF1F160C),
+                                ],
+                              ),
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: Color(0xFF38BDF8),
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
                             child: SafeArea(
+                              top: true,
                               bottom: false,
+                              left: true,
+                              right: true,
                               child: Padding(
-                                padding: const EdgeInsets.fromLTRB(8, 4, 8, 5),
-                                child: Center(
-                                  child: _SportsMatchScoreboardHud(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                child: ValueListenableBuilder<int>(
+                                  valueListenable: _worldRepaintTick,
+                                  builder: (_, __, ___) =>
+                                      _SportsMatchScoreboardHud(
                                     match: activeSportsMatch,
                                     isHost: sportsSvc.isLocalHost,
                                     onOpenInviteLobby: () =>
@@ -3374,6 +3412,24 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                             ),
                           ),
                         ),
+
+                        // 6. Cinematic Arcade VS Enemy Intro Overlay (`SportsMatchPhase.intro`)!
+                        if (activeSportsMatch != null &&
+                            activeSportsMatch.phase == SportsMatchPhase.intro)
+                          Positioned.fill(
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: _worldRepaintTick,
+                              builder: (_, __, ___) => SportsEnemyIntroOverlay(
+                                match: activeSportsMatch,
+                                localTeam: sportsSvc.localPlayerSlot?.team ?? 0,
+                                animTick: _animTick,
+                                onSkip: () {
+                                  HapticFeedback.selectionClick();
+                                  sportsSvc.skipIntro();
+                                },
+                              ),
+                            ),
+                          ),
                             ],
                           ),
                         ),
@@ -3784,176 +3840,630 @@ class _SportsMatchScoreboardHud extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLan = match.connectionMode == SportsConnectionMode.localWifiLan;
     final statusText = match.phase == SportsMatchPhase.lobby
-        ? 'LOBBY • ${match.humanPlayerCount}/${match.mode.maxPlayers}'
-        : (match.phase == SportsMatchPhase.finished
-            ? (match.winnerTeam == 0 ? '🏆 BLUE WINS' : '🏆 GOLD WINS')
-            : (match.pointBannerTimer > 0 && match.pointBannerText.isNotEmpty
-                ? match.pointBannerText
-                : 'RALLY x${match.rallyCount} • TO ${match.mode.winScore}'));
+        ? 'LOBBY ${match.humanPlayerCount}/${match.mode.maxPlayers}'
+        : (match.phase == SportsMatchPhase.intro
+            ? '⚔️ VS INTRO'
+            : (match.phase == SportsMatchPhase.finished
+                ? (match.winnerTeam == 0 ? '🏆 BLUE WINS!' : '🏆 GOLD WINS!')
+                : (match.rallyCount > 0
+                    ? 'RALLY x${match.rallyCount} • TO ${match.mode.winScore}'
+                    : 'FIRST TO ${match.mode.winScore}')));
 
-    return Container(
+    return SizedBox(
       key: const ValueKey('sports_match_scoreboard_hud'),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F172A),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: (isLan ? const Color(0xFF10B981) : const Color(0xFF38BDF8))
-              .withValues(alpha: 0.78),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.36),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+      width: double.infinity,
+      child: Row(
+        children: [
+          // BLUE TEAM SCORE BLOCK (High-Contrast Giant Score Digit!)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF0284C7), Color(0xFF0369A1)],
+              ),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFF7DD3FC), width: 1.3),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.35),
+                  blurRadius: 8,
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'BLUE',
+                  style: GoogleFonts.outfit(
+                    color: const Color(0xFFE0F2FE),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  '${match.scoreA}',
+                  key: const ValueKey('sports_score_blue'),
+                  style: GoogleFonts.outfit(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    height: 1.0,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: (isLan
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFF38BDF8))
-                    .withValues(alpha: 0.22),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: isLan
-                      ? const Color(0xFF34D399)
-                      : const Color(0xFF38BDF8),
-                  width: 0.9,
-                ),
-              ),
-              child: Text(
-                isLan ? '📶 LAN' : '🌐 ONLINE',
-                style: GoogleFonts.outfit(
-                  color: isLan
-                      ? const Color(0xFF6EE7B7)
-                      : const Color(0xFFBAE6FD),
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            const SizedBox(width: 5),
-            Text(match.mode.emoji, style: const TextStyle(fontSize: 13)),
-            const SizedBox(width: 5),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0284C7).withValues(alpha: 0.28),
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: const Color(0xFF38BDF8), width: 1.0),
-              ),
-              child: Text(
-                'BLUE ${match.scoreA}',
-                style: GoogleFonts.outfit(
-                  color: const Color(0xFFBAE6FD),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5),
-              child: Text(
-                '${match.mode.formatBadge} • $statusText',
-                style: GoogleFonts.outfit(
-                  color: const Color(0xFFFEF08A),
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: const Color(0xFFD97706).withValues(alpha: 0.28),
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: const Color(0xFFFACC15), width: 1.0),
-              ),
-              child: Text(
-                '${match.scoreB} GOLD',
-                style: GoogleFonts.outfit(
-                  color: const Color(0xFFFEF08A),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            if (match.phase == SportsMatchPhase.lobby && isHost) ...[
-              const SizedBox(width: 6),
-              InkWell(
-                onTap: onOpenInviteLobby,
-                borderRadius: BorderRadius.circular(99),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(
-                    'Start / Invite',
-                    style: GoogleFonts.outfit(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                    ),
+          const SizedBox(width: 6),
+
+          // CENTER SPORT / MODE / RALLY / LAN-OR-ONLINE STRIP
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(match.mode.emoji,
+                          style: const TextStyle(fontSize: 12)),
+                      const SizedBox(width: 4),
+                      Text(
+                        match.mode.formatBadge,
+                        style: GoogleFonts.outfit(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (isLan
+                                  ? const Color(0xFF10B981)
+                                  : const Color(0xFF38BDF8))
+                              .withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: isLan
+                                ? const Color(0xFF34D399)
+                                : const Color(0xFF38BDF8),
+                            width: 0.9,
+                          ),
+                        ),
+                        child: Text(
+                          isLan ? '📶 LAN' : '🌐 ONLINE',
+                          style: GoogleFonts.outfit(
+                            color: isLan
+                                ? const Color(0xFF6EE7B7)
+                                : const Color(0xFFBAE6FD),
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ] else if (match.phase == SportsMatchPhase.finished && isHost) ...[
-              const SizedBox(width: 6),
-              InkWell(
-                onTap: onRematch,
-                borderRadius: BorderRadius.circular(99),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFACC15),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(
-                    'Rematch',
-                    style: GoogleFonts.outfit(
-                      color: Colors.black,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                    ),
+                const SizedBox(height: 1),
+                Text(
+                  statusText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    color: const Color(0xFFFEF08A),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.4,
                   ),
                 ),
+              ],
+            ),
+          ),
+
+          const SizedBox(width: 6),
+          // GOLD TEAM SCORE BLOCK (High-Contrast Giant Score Digit!)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFD97706), Color(0xFFB45309)],
               ),
-            ],
-            const SizedBox(width: 5),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFFDE047), width: 1.3),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                  blurRadius: 8,
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${match.scoreB}',
+                  key: const ValueKey('sports_score_gold'),
+                  style: GoogleFonts.outfit(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    height: 1.0,
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  'GOLD',
+                  style: GoogleFonts.outfit(
+                    color: const Color(0xFFFEF9C3),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          if (match.phase == SportsMatchPhase.lobby && isHost) ...[
+            const SizedBox(width: 6),
             InkWell(
-              onTap: onLeaveMatch,
+              onTap: onOpenInviteLobby,
               borderRadius: BorderRadius.circular(99),
               child: Container(
-                padding: const EdgeInsets.all(3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF991B1B).withValues(alpha: 0.78),
-                  shape: BoxShape.circle,
+                  color: const Color(0xFF10B981),
+                  borderRadius: BorderRadius.circular(99),
                 ),
-                child: const Icon(
-                  Icons.close_rounded,
-                  color: Colors.white,
-                  size: 13,
+                child: Text(
+                  'Start',
+                  style: GoogleFonts.outfit(
+                    color: Colors.white,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+          ] else if (match.phase == SportsMatchPhase.finished && isHost) ...[
+            const SizedBox(width: 6),
+            InkWell(
+              onTap: onRematch,
+              borderRadius: BorderRadius.circular(99),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFACC15),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  'Rematch',
+                  style: GoogleFonts.outfit(
+                    color: Colors.black,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
             ),
           ],
-        ),
+
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: onLeaveMatch,
+            borderRadius: BorderRadius.circular(99),
+            child: Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFDC2626).withValues(alpha: 0.88),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white38, width: 1.0),
+              ),
+              child: const Icon(
+                Icons.close_rounded,
+                color: Colors.white,
+                size: 14,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+/// Cinematic Arcade / Anime VS Enemy Introduction Overlay (`SportsMatchPhase.intro`)!
+/// Showcases opponent avatars, names, roles, and equipped PixelFX gear with speed lines & VS flash!
+class SportsEnemyIntroOverlay extends StatelessWidget {
+  final SportsCourtMatchState match;
+  final int localTeam;
+  final int animTick;
+  final VoidCallback onSkip;
+
+  const SportsEnemyIntroOverlay({
+    super.key,
+    required this.match,
+    required this.localTeam,
+    this.animTick = 0,
+    required this.onSkip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (1.0 -
+            (match.introTimer / SportsCourtMatchState.kIntroDurationSec))
+        .clamp(0.0, 1.0);
+    // Crisp 3-act timing: slam in (`0..0.20`), hero hold (`0.20..0.82`), swipe out (`0.82..1.0`)!
+    final enterT = Curves.easeOutBack
+        .transform((progress / 0.22).clamp(0.0, 1.0))
+        .clamp(0.0, 1.08);
+    final exitT = progress > 0.82
+        ? Curves.easeInCubic.transform(((progress - 0.82) / 0.18).clamp(0.0, 1.0))
+        : 0.0;
+    final masterOpacity = (1.0 - exitT).clamp(0.0, 1.0);
+
+    final opponents = match.players
+        .where((p) => p.team != localTeam && p.isOccupied)
+        .toList();
+    final allies = match.players
+        .where((p) => p.team == localTeam && p.isOccupied)
+        .toList();
+    final enemyTeamLabel = localTeam == 0 ? 'TEAM GOLD' : 'TEAM BLUE';
+    final enemyAccent =
+        localTeam == 0 ? const Color(0xFFFACC15) : const Color(0xFF38BDF8);
+    final allyAccent =
+        localTeam == 0 ? const Color(0xFF38BDF8) : const Color(0xFFFACC15);
+
+    return Opacity(
+      opacity: masterOpacity,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompactH = constraints.maxHeight < 340;
+          final slidePx = (1.0 - enterT.clamp(0.0, 1.0)) * 70.0 + exitT * 60.0;
+          return Container(
+            key: const ValueKey('sports_enemy_intro_overlay'),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  const Color(0xEB2A0A12),
+                  const Color(0xF00B1120),
+                  const Color(0xEB082038),
+                ],
+              ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Animated PixelFX Diagonal Speed-Lines Backdrop
+                CustomPaint(
+                  painter: _EnemyIntroSpeedLinesPainter(
+                    progress: progress,
+                    enemyColor: enemyAccent,
+                    allyColor: allyAccent,
+                  ),
+                ),
+
+                // Center Showcase Column (scales cleanly on both Portrait & compact Landscape!)
+                Center(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: isCompactH ? 8 : 16,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // CHALLENGERS HEADER BANNER
+                        Transform.translate(
+                          offset: Offset(slidePx, 0),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFDC2626), Color(0xFFEA580C)],
+                              ),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: const Color(0xFFFEF08A),
+                                width: 1.5,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFFEF4444)
+                                      .withValues(alpha: 0.55),
+                                  blurRadius: 14,
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              '⚔️ CHALLENGERS • ${match.mode.label.toUpperCase()}',
+                              style: GoogleFonts.outfit(
+                                color: Colors.white,
+                                fontSize: isCompactH ? 11 : 12.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: isCompactH ? 8 : 14),
+
+                        // OPPONENT AVATAR SHOWCASE CARDS!
+                        Transform.translate(
+                          offset: Offset(-slidePx * 0.85, 0),
+                          child: Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: opponents.map((opp) {
+                              final gear = findSportsGearSpec(
+                                opp.gearId,
+                                match.sport,
+                              );
+                              return Container(
+                                width: opponents.length >= 3
+                                    ? (isCompactH ? 104 : 108)
+                                    : (isCompactH ? 124 : 136),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: isCompactH ? 6 : 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      Color(0xFF28121B),
+                                      Color(0xFF131B2E),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: enemyAccent,
+                                    width: 1.8,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: enemyAccent.withValues(alpha: 0.34),
+                                      blurRadius: 14,
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: enemyAccent
+                                                .withValues(alpha: 0.22),
+                                            borderRadius:
+                                                BorderRadius.circular(99),
+                                          ),
+                                          child: Text(
+                                            opp.roleLabel.toUpperCase(),
+                                            style: GoogleFonts.outfit(
+                                              color: enemyAccent,
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                        PixelFxSportsGearThumbnail(
+                                          spec: gear,
+                                          size: isCompactH ? 22 : 26,
+                                          animTick: animTick,
+                                        ),
+                                      ],
+                                    ),
+                                    SizedBox(height: isCompactH ? 2 : 5),
+                                    SizedBox(
+                                      height: isCompactH ? 48 : 64,
+                                      child: Center(
+                                        child: PixelAvatarPreview(
+                                          look: opp.look,
+                                          facing: AvatarFacing.down,
+                                          animateWalk: true,
+                                          scale: isCompactH ? 1.15 : 1.48,
+                                        ),
+                                      ),
+                                    ),
+                                    SizedBox(height: isCompactH ? 2 : 4),
+                                    Text(
+                                      opp.nickname,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.outfit(
+                                        color: Colors.white,
+                                        fontSize: isCompactH ? 11.5 : 13,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    Text(
+                                      opp.isBot ? 'Campus Rival' : 'Challenger',
+                                      style: GoogleFonts.inter(
+                                        color: const Color(0xFFFCA5A5),
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                        SizedBox(height: isCompactH ? 6 : 12),
+
+                        // PULSING VS CLASH EMBLEM
+                        Transform.scale(
+                          scale: (0.85 + enterT * 0.22 + math.sin(progress * math.pi * 6) * 0.04)
+                              .clamp(0.7, 1.25),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xFF0284C7),
+                                  Color(0xFFF59E0B),
+                                  Color(0xFFDC2626),
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 2.0,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFFFACC15)
+                                      .withValues(alpha: 0.55),
+                                  blurRadius: 16,
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              'VS',
+                              style: GoogleFonts.outfit(
+                                color: Colors.white,
+                                fontSize: isCompactH ? 17 : 22,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 2.0,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: isCompactH ? 6 : 10),
+
+                        // YOUR SQUAD COMPACT FOOTER STRIP
+                        Transform.translate(
+                          offset: Offset(slidePx * 0.7, 0),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xCC0F172A),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: allyAccent.withValues(alpha: 0.78),
+                                width: 1.3,
+                              ),
+                            ),
+                            child: Text(
+                              'YOUR SQUAD: ${allies.map((a) => a.nickname).join(' • ')}  vs  $enemyTeamLabel',
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                color: const Color(0xFFBAE6FD),
+                                fontSize: isCompactH ? 10.5 : 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Top-Right 1-Tap Skip Intro Pill
+                Positioned(
+                  top: 8,
+                  right: 10,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const ValueKey('sports_skip_intro_button'),
+                      onTap: onSkip,
+                      borderRadius: BorderRadius.circular(99),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC0F172A),
+                          borderRadius: BorderRadius.circular(99),
+                          border: Border.all(color: Colors.white38),
+                        ),
+                        child: Text(
+                          'SKIP ⏭',
+                          style: GoogleFonts.outfit(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _EnemyIntroSpeedLinesPainter extends CustomPainter {
+  final double progress;
+  final Color enemyColor;
+  final Color allyColor;
+
+  const _EnemyIntroSpeedLinesPainter({
+    required this.progress,
+    required this.enemyColor,
+    required this.allyColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..strokeWidth = 2.0;
+    for (var i = 0; i < 14; i++) {
+      final y = (i / 14.0) * size.height;
+      final dir = i.isEven ? 1.0 : -1.0;
+      final shift = ((progress * 2.8 + i * 0.19) % 1.0) * size.width;
+      final x0 = dir > 0 ? shift - 90 : size.width - shift;
+      final len = 64.0 + (i % 4) * 28.0;
+      p.color = (i < 7 ? enemyColor : allyColor).withValues(alpha: 0.16);
+      canvas.drawLine(Offset(x0, y), Offset(x0 + len, y - 6), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _EnemyIntroSpeedLinesPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }
 
 class _IncomingSportsInviteBanner extends StatelessWidget {

@@ -86,6 +86,7 @@ enum SportsMatchMode {
 
 enum SportsMatchPhase {
   lobby,
+  intro,
   countdown,
   playing,
   pointScored,
@@ -159,7 +160,7 @@ Rect sportsCourtBoundsFor(PlayerSportActivity sport) {
     case PlayerSportActivity.badminton:
       return const Rect.fromLTWH(168, 556, 464, 252);
     case PlayerSportActivity.tableTennis:
-      return const Rect.fromLTWH(800, 184, 384, 256);
+      return const Rect.fromLTWH(768, 160, 520, 292);
     case PlayerSportActivity.none:
       return const Rect.fromLTWH(168, 192, 464, 244);
   }
@@ -176,10 +177,10 @@ Rect sportsTeamHalfBounds(PlayerSportActivity sport, int team) {
   final court = sportsCourtBoundsFor(sport);
   final netX = court.center.dx;
   if (sport == PlayerSportActivity.tableTennis) {
-    // Players move behind the left or right end of the relocated ping-pong table (`938..1046, 280..344`)
+    // Players move behind the left or right end of the enlarged HD tournament ping-pong table (`916..1140, 224..384`)
     return team == 0
-        ? const Rect.fromLTWH(820, 224, 96, 176)
-        : const Rect.fromLTWH(1068, 224, 96, 176);
+        ? const Rect.fromLTWH(792, 198, 108, 212)
+        : const Rect.fromLTWH(1156, 198, 108, 212);
   }
   const padX = 24.0;
   const padY = 26.0;
@@ -212,8 +213,8 @@ Offset sportsSlotHomePosition({
 
   if (mode == SportsMatchMode.tableTennis1v1) {
     return Offset(
-      isLeft ? 884.0 : 1100.0,
-      312.0,
+      isLeft ? 852.0 : 1204.0,
+      304.0,
     );
   }
   if (mode == SportsMatchMode.badminton1v1) {
@@ -378,12 +379,13 @@ class SportsMatchInvite {
   bool isExpired(int nowMs) => nowMs - createdAtMs > 25000;
 }
 
-/// PixelFX archetype for sports impact, dust, dash, special skill, bounce, and celebration bursts.
+/// PixelFX archetype for sports impact, fire smash, jump ring, dust, dash, special skill, bounce, and celebration bursts.
 enum SportsVfxKind {
   hit,
   powerHit,
   specialHit,
   dashTrail,
+  jumpRing,
   setPass,
   tableBounce,
   jumpDust,
@@ -460,8 +462,10 @@ class SportsCourtMatchState {
   final List<({Offset pos, double z})> ballTrail3d = <({Offset pos, double z})>[];
 
   // Unity + PixelFX Game-Feel juice state (local presentation)
+  static const double kIntroDurationSec = 2.15;
   double hitStopTimer = 0.0;
   double screenShake = 0.0;
+  double introTimer = 0.0;
   double countdownTimer = 2.0;
   double pointBannerTimer = 0.0;
   String pointBannerText = '';
@@ -1032,8 +1036,11 @@ class LobbySportsMatchService extends ChangeNotifier {
   }
 
   /// Starts the hosted match! Automatically fills any unfilled slots with Campus Bots
-  /// so `1v1`, `2v2`, and `3v3` formations are always complete and lively.
-  void startHostedMatch({bool fillEmptyWithBots = true}) {
+  /// and launches the animated VS Enemy Intro showcase (`SportsMatchPhase.intro`)!
+  void startHostedMatch({
+    bool fillEmptyWithBots = true,
+    bool showEnemyIntro = true,
+  }) {
     final match = localActiveMatch;
     if (match == null || match.hostUserId != _localUserId) return;
 
@@ -1059,14 +1066,38 @@ class LobbySportsMatchService extends ChangeNotifier {
     match.winnerTeam = null;
     match.servingTeam = 0;
     match.rallyCount = 0;
-    match.phase = SportsMatchPhase.countdown;
-    match.countdownTimer = 1.6;
-    match.pointBannerText = 'GET READY!';
-    match.pointBannerTimer = 1.6;
+    if (showEnemyIntro) {
+      match.phase = SportsMatchPhase.intro;
+      match.introTimer = SportsCourtMatchState.kIntroDurationSec;
+      match.countdownTimer = 0.65;
+      match.pointBannerText = 'CHALLENGERS APPROACH!';
+      match.pointBannerTimer = SportsCourtMatchState.kIntroDurationSec;
+    } else {
+      match.phase = SportsMatchPhase.countdown;
+      match.introTimer = 0.0;
+      match.countdownTimer = 1.2;
+      match.pointBannerText = 'GET READY!';
+      match.pointBannerTimer = 1.2;
+    }
     _resetPositionsForServe(match);
     match.updatedAtMs = DateTime.now().millisecondsSinceEpoch;
     LobbyAudioService.instance.playSportsWhistle();
     _broadcastMatchState(match);
+    notifyListeners();
+  }
+
+  /// Skips the Enemy VS Intro animation immediately into the serve countdown!
+  void skipIntro() {
+    final match = localActiveMatch;
+    if (match == null || match.phase != SportsMatchPhase.intro) return;
+    match.introTimer = 0.0;
+    if (match.hostUserId == _localUserId) {
+      match.phase = SportsMatchPhase.countdown;
+      match.countdownTimer = 0.45;
+      match.pointBannerText = 'GET READY!';
+      match.pointBannerTimer = 0.45;
+      _broadcastMatchState(match);
+    }
     notifyListeners();
   }
 
@@ -1180,30 +1211,55 @@ class LobbySportsMatchService extends ChangeNotifier {
         ),
       );
     } else if (isPower && slot.jumpZ <= 2.0) {
-      // Only launch vertical jump when grounded (no mid-air infinite jumping!)
-      slot.jumpVz =
-          match.sport == PlayerSportActivity.sepakTakraw ? 190.0 : 150.0;
-      slot.squashY = 1.16;
+      // High-flying Jump Smash / Roll Spike takeoff with PixelFX Jump Ring + Wind Streaks + Dust!
+      slot.jumpVz = match.sport == PlayerSportActivity.sepakTakraw
+          ? 210.0
+          : (match.sport == PlayerSportActivity.badminton ? 175.0 : 125.0);
+      slot.squashY = 1.20;
+      match.vfxList.add(
+        SportsImpactVfx(
+          pos: Offset(slot.pos.dx, slot.pos.dy + 2),
+          color: const Color(0xFFF97316),
+          isPower: true,
+          kind: SportsVfxKind.jumpRing,
+          maxAge: 0.42,
+        ),
+      );
       match.vfxList.add(
         SportsImpactVfx(
           pos: Offset(slot.pos.dx, slot.pos.dy + 2),
           color: const Color(0xFFE2E8F0),
           kind: SportsVfxKind.jumpDust,
-          maxAge: 0.34,
+          maxAge: 0.36,
         ),
       );
     } else if (isSpecial) {
-      slot.squashY = 1.12;
+      if (slot.jumpZ <= 2.0) {
+        slot.jumpVz = 105.0;
+      }
+      slot.squashY = 1.14;
       match.vfxList.add(
         SportsImpactVfx(
           pos: Offset(slot.pos.dx, slot.pos.dy + 2),
           color: gear.secondaryColor,
           customRamp: gear.vfxRamp,
-          kind: SportsVfxKind.jumpDust,
-          maxAge: 0.32,
+          kind: SportsVfxKind.jumpRing,
+          maxAge: 0.36,
         ),
       );
     } else {
+      // Crisp athletic hop on normal swings for energetic court feel!
+      if (slot.jumpZ <= 2.0) {
+        slot.jumpVz = 68.0;
+        match.vfxList.add(
+          SportsImpactVfx(
+            pos: Offset(slot.pos.dx, slot.pos.dy + 2),
+            color: const Color(0xFFE2E8F0),
+            kind: SportsVfxKind.jumpDust,
+            maxAge: 0.26,
+          ),
+        );
+      }
       slot.squashY = 0.90;
     }
 
@@ -1415,6 +1471,9 @@ class LobbySportsMatchService extends ChangeNotifier {
           match.ballVz -= g * clampedDt;
           _recordBallTrail(match);
         }
+        if (match.introTimer > 0) {
+          match.introTimer = math.max(0.0, match.introTimer - clampedDt);
+        }
         if (match.pointBannerTimer > 0) {
           match.pointBannerTimer =
               math.max(0.0, match.pointBannerTimer - clampedDt);
@@ -1553,6 +1612,20 @@ class LobbySportsMatchService extends ChangeNotifier {
       match.pointBannerTimer = math.max(0.0, match.pointBannerTimer - dt);
     }
 
+    if (match.phase == SportsMatchPhase.intro) {
+      match.introTimer -= dt;
+      if (match.introTimer <= 0) {
+        match.introTimer = 0.0;
+        match.phase = SportsMatchPhase.countdown;
+        match.countdownTimer = 0.65;
+        match.pointBannerText = 'GET READY!';
+        match.pointBannerTimer = 0.65;
+        _broadcastMatchState(match);
+        notifyListeners();
+      }
+      return;
+    }
+
     if (match.phase == SportsMatchPhase.countdown) {
       match.countdownTimer -= dt;
       if (match.countdownTimer <= 0) {
@@ -1621,13 +1694,13 @@ class LobbySportsMatchService extends ChangeNotifier {
     match.ballVz -= gravity * dt;
     _recordBallTrail(match);
 
-    // Table Tennis exact mid-table crisp bounce!
+    // Enlarged HD Table Tennis exact mid-table crisp bounce (`916..1140, 224..384`)!
     if (match.sport == PlayerSportActivity.tableTennis &&
         !match.ballBouncedOnTable &&
         match.ballZ <= 14.0 &&
         match.ballVz < 0) {
-      const tableRect = Rect.fromLTWH(938, 280, 108, 64);
-      if (tableRect.inflate(6.0).contains(match.ballPos)) {
+      const tableRect = Rect.fromLTWH(916, 224, 224, 160);
+      if (tableRect.inflate(8.0).contains(match.ballPos)) {
         match.ballBouncedOnTable = true;
         match.ballZ = 14.0;
         // Exact second-arc bounce height so ball reaches receiver paddle cleanly at ballTargetPos!
@@ -1748,8 +1821,18 @@ class LobbySportsMatchService extends ChangeNotifier {
         p.swingSkill = botSkill;
         p.swingCooldown = 0.28;
         if (doPower && p.jumpZ <= 2.0) {
-          p.jumpVz =
-              match.sport == PlayerSportActivity.sepakTakraw ? 175.0 : 135.0;
+          p.jumpVz = match.sport == PlayerSportActivity.sepakTakraw
+              ? 195.0
+              : (match.sport == PlayerSportActivity.badminton ? 160.0 : 118.0);
+          match.vfxList.add(
+            SportsImpactVfx(
+              pos: Offset(p.pos.dx, p.pos.dy + 2),
+              color: const Color(0xFFF97316),
+              isPower: true,
+              kind: SportsVfxKind.jumpRing,
+              maxAge: 0.40,
+            ),
+          );
           match.vfxList.add(
             SportsImpactVfx(
               pos: Offset(p.pos.dx, p.pos.dy + 2),
@@ -1888,12 +1971,12 @@ class LobbySportsMatchService extends ChangeNotifier {
     double curveAy = 0.0;
 
     if (match.sport == PlayerSportActivity.tableTennis) {
-      // Exact 2-arc ping-pong shot across the relocated Top-Right table (`938..1046, 280..344`)
+      // Exact 2-arc ping-pong shot across the ENLARGED HD tournament table (`916..1140, 224..384`)
       targetX = oppTeam == 0
-          ? ui.lerpDouble(860, 902, depthFrac)!
-          : ui.lerpDouble(1082, 1124, depthFrac)!;
-      targetY = ui.lerpDouble(280, 344, lateralFrac)!;
-      final bouncePointX = oppTeam == 0 ? 964.0 : 1020.0;
+          ? ui.lerpDouble(828, 888, depthFrac)!
+          : ui.lerpDouble(1168, 1228, depthFrac)!;
+      targetY = ui.lerpDouble(238, 370, lateralFrac)!;
+      final bouncePointX = oppTeam == 0 ? 972.0 : 1084.0;
       final fracToBounce = ((bouncePointX - match.ballPos.dx).abs() /
               math.max(20.0, (targetX - match.ballPos.dx).abs()))
           .clamp(0.45, 0.72);
@@ -2010,32 +2093,40 @@ class LobbySportsMatchService extends ChangeNotifier {
 
     final callout = isSpecial
         ? (match.sport == PlayerSportActivity.sepakTakraw
-            ? 'DIVE SAVE!'
+            ? '🛡️ DIVE SAVE!'
             : (match.sport == PlayerSportActivity.badminton
-                ? 'NET DROP!'
-                : 'CURVE SPIN!'))
+                ? '🍃 NET DROP!'
+                : '🌀 CURVE SPIN!'))
         : (isPower
             ? (match.sport == PlayerSportActivity.sepakTakraw
-                ? 'ROLL SPIKE!'
+                ? '🔥 ROLL SPIKE!'
                 : (match.sport == PlayerSportActivity.badminton
-                    ? 'SMASH!'
-                    : 'TOPSPIN!'))
+                    ? '🔥 FIRE SMASH!'
+                    : '🔥 FIRE TOPSPIN!'))
             : (match.rallyCount >= 5 ? 'RALLY x${match.rallyCount}!' : ''));
+
+    // Smash / Power shots ignite a blazing crimson-orange-gold fire detonation!
+    const fireContactRamp = <Color>[
+      Color(0xFF991B1B),
+      Color(0xFFEF4444),
+      Color(0xFFF97316),
+      Color(0xFFFEF08A),
+    ];
 
     match.vfxList.add(
       SportsImpactVfx(
         pos: Offset(match.ballPos.dx, match.ballPos.dy - match.ballZ * 0.6),
-        color: isSpecial
-            ? const Color(0xFF34D399)
-            : (isPower ? gear.secondaryColor : gear.vfxRamp[2]),
+        color: isPower
+            ? const Color(0xFFF97316)
+            : (isSpecial ? const Color(0xFF34D399) : gear.vfxRamp[2]),
         isPower: isPower || isSpecial,
         kind: isSpecial
             ? SportsVfxKind.specialHit
             : (isPower ? SportsVfxKind.powerHit : SportsVfxKind.hit),
-        customRamp: gear.vfxRamp,
+        customRamp: isPower ? fireContactRamp : gear.vfxRamp,
         dirX: hitter.team == 0 ? 1.0 : -1.0,
         label: callout,
-        maxAge: (isPower || isSpecial) ? 0.58 : 0.34,
+        maxAge: isPower ? 0.64 : (isSpecial ? 0.58 : 0.34),
       ),
     );
     return true;
@@ -2305,6 +2396,13 @@ class LobbySportsMatchService extends ChangeNotifier {
       final prevScoreA = match.scoreA;
       final prevScoreB = match.scoreB;
       match.phase = SportsMatchPhase.fromName(payload['phase']?.toString());
+      if (prevPhase != SportsMatchPhase.intro &&
+          match.phase == SportsMatchPhase.intro) {
+        match.introTimer = SportsCourtMatchState.kIntroDurationSec;
+        LobbyAudioService.instance.playSportsWhistle();
+      } else if (match.phase != SportsMatchPhase.intro) {
+        match.introTimer = 0.0;
+      }
       match.scoreA = (payload['sA'] as num?)?.toInt() ?? match.scoreA;
       match.scoreB = (payload['sB'] as num?)?.toInt() ?? match.scoreB;
       match.servingTeam = (payload['srv'] as num?)?.toInt() ?? match.servingTeam;
@@ -2958,8 +3056,110 @@ class LobbySportsCanvasPainter {
     }
   }
 
-  /// Paints the airborne 2.5D projectiles, PixelFX stepped comet trails, impact bursts,
-  /// dust puffs, victory confetti, and center-court banners ON TOP of court avatars!
+  static const List<Color> _kRampFire = <Color>[
+    Color(0xFF991B1B),
+    Color(0xFFEF4444),
+    Color(0xFFF97316),
+    Color(0xFFFEF08A),
+  ];
+
+  /// Renders a live multi-layer PixelFX Blazing Fireball Envelope wrapping a smashed ball/shuttle!
+  static void _paintFireBallEnvelope(
+    Canvas canvas, {
+    required Offset center,
+    required Offset vel,
+    required double radius,
+    required double timeSec,
+  }) {
+    final hasVel = vel.distanceSquared > 9.0;
+    // Flame tails stream OPPOSITE velocity!
+    final tailAngle = hasVel ? math.atan2(-vel.dy, -vel.dx) : math.pi;
+    final flicker = 0.85 + 0.15 * math.sin(timeSec * 42.0);
+
+    // 1. Radiant additive heat halo around the burning projectile
+    final haloR = (radius + 11.0) * flicker;
+    canvas.drawCircle(
+      center,
+      haloR,
+      Paint()
+        ..blendMode = BlendMode.plus
+        ..shader = ui.Gradient.radial(
+          center,
+          haloR,
+          const [
+            Color(0x88FEF08A),
+            Color(0x55F97316),
+            Color(0x28DC2626),
+            Color(0x00000000),
+          ],
+          const [0.0, 0.42, 0.72, 1.0],
+        ),
+    );
+
+    // 2. Sculpted multi-tongue roaring flame plumes licking backward opposite flight direction!
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(tailAngle);
+
+    final wave1 = math.sin(timeSec * 36.0) * 3.4;
+    final wave2 = math.cos(timeSec * 44.0 + 1.1) * 2.8;
+    final outerLen = radius * 3.4 + math.sin(timeSec * 29.0) * 4.5;
+    final midLen = radius * 2.4 + math.cos(timeSec * 35.0) * 3.2;
+
+    // Deep Crimson-Red Outer Flame Teardrop + Side Licks
+    final outerFlame = Path()
+      ..moveTo(-radius * 0.95, 0)
+      ..quadraticBezierTo(0, -radius * 1.45, outerLen * 0.55, -radius * 0.78 + wave1 * 0.45)
+      ..lineTo(outerLen, wave1)
+      ..lineTo(outerLen * 0.65, radius * 0.28 + wave2 * 0.5)
+      ..lineTo(outerLen * 0.88, radius * 0.72 - wave2 * 0.35)
+      ..quadraticBezierTo(0, radius * 1.45, -radius * 0.95, 0)
+      ..close();
+    canvas.drawPath(
+      outerFlame,
+      Paint()..color = const Color(0xFFDC2626).withValues(alpha: 0.90),
+    );
+
+    // Blazing Bright-Orange Mid Flame Body
+    final midFlame = Path()
+      ..moveTo(-radius * 0.72, 0)
+      ..quadraticBezierTo(0, -radius * 1.05, midLen, wave2 * 0.85)
+      ..quadraticBezierTo(0, radius * 1.05, -radius * 0.72, 0)
+      ..close();
+    canvas.drawPath(
+      midFlame,
+      Paint()..color = const Color(0xFFF97316).withValues(alpha: 0.94),
+    );
+
+    // Incandescent Golden-White Inner Core Tongue
+    final coreFlame = Path()
+      ..moveTo(-radius * 0.42, 0)
+      ..quadraticBezierTo(0, -radius * 0.62, radius * 1.45, wave1 * 0.35)
+      ..quadraticBezierTo(0, radius * 0.62, -radius * 0.42, 0)
+      ..close();
+    canvas.drawPath(
+      coreFlame,
+      Paint()..color = const Color(0xFFFEF08A).withValues(alpha: 0.92),
+    );
+
+    // Crisp PixelFX crackling fire embers peeling off the burning flame tail!
+    final tick = (timeSec * 34).floor();
+    for (var i = 0; i < 6; i++) {
+      final h1 = PixelFxRng.hash2d(i, tick, 811);
+      final h2 = PixelFxRng.hash2d(i, tick, 353);
+      final ex = radius * 0.6 + h1 * outerLen * 1.25;
+      final ey = (h2 - 0.5) * radius * 2.6;
+      final esz = i < 2 ? 3.0 : 2.0;
+      _pxFill.color = i == 0
+          ? const Color(0xFFFFFFFF)
+          : (i < 3 ? const Color(0xFFFEF08A) : const Color(0xFFF97316));
+      canvas.drawRect(Rect.fromLTWH(_snap(ex), _snap(ey), esz, esz), _pxFill);
+    }
+    canvas.restore();
+  }
+
+  /// Paints the airborne 2.5D HD projectiles, Blazing Smash Fireballs, PixelFX comet trails,
+  /// jump rings, impact bursts, dust puffs, victory confetti, and center-court banners!
   static void paintCourtProjectilesAndVfx(
     Canvas canvas, {
     required Map<PlayerSportActivity, SportsCourtMatchState> matches,
@@ -2980,33 +3180,47 @@ class LobbySportsCanvasPainter {
         final by = match.ballPos.dy;
         final bz = match.ballZ;
         final visualPos = match.ballPos + worldUp * (bz * 0.65);
+        final altScale = (1.0 + (bz / 130.0) * 0.38).clamp(1.0, 1.40);
+        final isOnFire = match.ballIsPowerShot;
 
-        // 1. Grounded projectile shadow (scales cleanly with altitude!)
+        // 1. Grounded projectile shadow + Fiery Floor Heat Shimmer when ball is ON FIRE!
         final shadowScale = (1.0 - bz / 140.0).clamp(0.45, 1.0);
         canvas.save();
         canvas.translate(bx, by);
         if (cameraRotationRad.abs() > 0.01) {
           canvas.rotate(-cameraRotationRad);
         }
-        _pxFill.color = Colors.black.withValues(alpha: 0.30 * shadowScale);
+        if (isOnFire) {
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: const Offset(0, 2),
+              width: 24 * shadowScale,
+              height: 11 * shadowScale,
+            ),
+            Paint()
+              ..color = const Color(0xFFF97316).withValues(alpha: 0.34 * shadowScale)
+              ..blendMode = BlendMode.plus,
+          );
+        }
         canvas.drawOval(
           Rect.fromCenter(
             center: const Offset(0, 2),
-            width: 12 * shadowScale,
-            height: 5.5 * shadowScale,
+            width: 14 * shadowScale,
+            height: 6.2 * shadowScale,
           ),
-          _pxFill,
+          Paint()..color = Colors.black.withValues(alpha: 0.34 * shadowScale),
         );
         canvas.restore();
 
-        // 2. PixelFX Stepped Motion Wake & Power/Gear Comet Trail!
+        // 2. PixelFX Stepped Motion Wake — BLAZING MAGMA FIRE COMET when smashed!
         final trail3d = match.ballTrail3d;
         if (trail3d.length >= 2) {
-          final isPow = match.ballIsPowerShot || match.ballIsSpecialShot;
-          final ramp = match.ballVfxRamp ??
-              (isPow
-                  ? _kRampPowerGold
-                  : (match.sport == PlayerSportActivity.sepakTakraw
+          final isSpecial = match.ballIsSpecialShot;
+          final isPowOrSpec = isOnFire || isSpecial;
+          final ramp = isOnFire
+              ? _kRampFire
+              : (match.ballVfxRamp ??
+                  (match.sport == PlayerSportActivity.sepakTakraw
                       ? _kRampPowerGold
                       : (match.sport == PlayerSportActivity.badminton
                           ? _kRampCyan
@@ -3016,23 +3230,51 @@ class LobbySportsCanvasPainter {
             final frac = (i + 1) / count;
             final entry = trail3d[i];
             final pt = entry.pos + worldUp * (entry.z * 0.65);
-            final sz = isPow
-                ? (frac > 0.7 ? 6.0 : (frac > 0.35 ? 4.0 : 2.0))
-                : (frac > 0.6 ? 4.0 : 2.0);
-            final col = frac > 0.82
+            final sz = isOnFire
+                ? (frac > 0.7 ? 8.0 : (frac > 0.35 ? 6.0 : 4.0))
+                : (isSpecial
+                    ? (frac > 0.7 ? 6.0 : (frac > 0.35 ? 4.0 : 2.0))
+                    : (frac > 0.6 ? 4.0 : 2.0));
+            final col = frac > 0.84
                 ? const Color(0xFFFFFFFF)
-                : (frac > 0.5 ? ramp[2] : (frac > 0.25 ? ramp[1] : ramp[0]));
+                : (frac > 0.55 ? ramp[3] : (frac > 0.28 ? ramp[2] : ramp[0]));
             _drawPx(
               canvas,
               pt.dx - sz * 0.5,
               pt.dy - sz * 0.5,
               sz,
               col,
-              dither: frac * (isPow ? 1.0 : 0.8),
-              glowColor: isPow ? ramp[2] : null,
-              glowAlpha: isPow ? frac * 0.30 : 0.0,
+              dither: frac * (isPowOrSpec ? 1.05 : 0.82),
+              glowColor: isOnFire
+                  ? const Color(0xFFF97316)
+                  : (isSpecial ? ramp[2] : null),
+              glowAlpha: isOnFire ? frac * 0.42 : (isSpecial ? frac * 0.28 : 0.0),
             );
-            if (isPow && i > 1) {
+            // Blazing rising fire embers + dark heat-smoke wisps trailing off Smashes!
+            if (isOnFire && i > 0) {
+              final frame = (timeSec * 36).floor();
+              final jx = (PixelFxRng.hash2d(i, frame, 401) - 0.5) * 14.0;
+              final jy = (PixelFxRng.hash2d(i, frame, 719) - 0.5) * 14.0;
+              _drawPx(
+                canvas,
+                pt.dx + jx,
+                pt.dy + jy,
+                i > count - 4 ? 3.0 : 2.0,
+                i.isEven ? const Color(0xFFFEF08A) : const Color(0xFFEF4444),
+                dither: frac * 0.92,
+                glowColor: const Color(0xFFF97316),
+                glowAlpha: 0.28 * frac,
+              );
+              if (i < count ~/ 2) {
+                // Dark cooling ember smoke puff at the tail end of the fire streak
+                _pxFill.color =
+                    const Color(0xFF1E293B).withValues(alpha: (1.0 - frac) * 0.42);
+                canvas.drawRect(
+                  Rect.fromLTWH(_snap(pt.dx - jx * 0.6), _snap(pt.dy - jy * 0.6), 4, 4),
+                  _pxFill,
+                );
+              }
+            } else if (isSpecial && i > 1) {
               final jx =
                   (PixelFxRng.hash2d(i, (timeSec * 30).floor(), 401) - 0.5) * 9.0;
               final jy =
@@ -3049,69 +3291,263 @@ class LobbySportsCanvasPainter {
           }
         }
 
-        // Additive power/special aura directly behind blazing projectile
-        if (match.ballIsPowerShot || match.ballIsSpecialShot) {
-          final auraCol = match.ballVfxRamp?[2] ??
-              (match.ballIsSpecialShot
-                  ? const Color(0xFF34D399)
-                  : const Color(0xFFFACC15));
-          _pxGlow.color = auraCol.withValues(alpha: 0.34);
-          canvas.drawRect(
-            Rect.fromCenter(center: visualPos, width: 16, height: 16),
-            _pxGlow,
+        // 2b. BLAZING FIREBALL ENVELOPE WRAPPING THE PROJECTILE ON SMASH!
+        if (isOnFire) {
+          final baseFireR = match.sport == PlayerSportActivity.sepakTakraw
+              ? 9.5
+              : (match.sport == PlayerSportActivity.badminton ? 8.2 : 6.8);
+          _paintFireBallEnvelope(
+            canvas,
+            center: visualPos,
+            vel: match.ballVel,
+            radius: baseFireR * altScale,
+            timeSec: timeSec,
           );
+        } else if (match.ballIsSpecialShot) {
+          final auraCol = match.ballVfxRamp?[2] ?? const Color(0xFF34D399);
+          _pxGlow.color = auraCol.withValues(alpha: 0.34);
+          canvas.drawCircle(visualPos, 11.0 * altScale, _pxGlow);
         }
 
-        // 3. Detailed Projectile Art per Sport!
+        // 3. HD REDESIGNED PROJECTILES PER SPORT (Crisp 3D Shading, Feather Quills, Rattan Weave & ITTF Spin Band!)
         if (match.sport == PlayerSportActivity.sepakTakraw) {
+          // HD Woven Sepak Takraw Rattan Sphere (`r = 8.4 * altScale`)
+          final r = 8.4 * altScale;
           canvas.save();
           canvas.translate(visualPos.dx, visualPos.dy);
-          canvas.rotate(timeSec * (match.ballIsPowerShot ? 15.0 : 8.5));
-          _pxFill.color = const Color(0xFFD97706);
-          canvas.drawCircle(Offset.zero, 6.2, _pxFill);
-          _pxStroke
-            ..color = const Color(0xFFFEF08A)
-            ..strokeWidth = 1.4;
-          canvas.drawCircle(Offset.zero, 6.2, _pxStroke);
-          _pxStroke
-            ..color = const Color(0xFF78350F)
+          final spin = timeSec * (isOnFire ? 18.0 : 9.5);
+          // Crisp dark-umber drop halo for instant contrast on blue court
+          canvas.drawCircle(
+            Offset.zero,
+            r + 1.0,
+            Paint()..color = const Color(0xFF451A03).withValues(alpha: 0.85),
+          );
+          // 3D radial golden-rattan sphere shading
+          canvas.drawCircle(
+            Offset.zero,
+            r,
+            Paint()
+              ..shader = ui.Gradient.radial(
+                Offset(-r * 0.30, -r * 0.32),
+                r * 1.35,
+                isOnFire
+                    ? const [
+                        Color(0xFFFFFBEB),
+                        Color(0xFFFACC15),
+                        Color(0xFFEA580C),
+                        Color(0xFF7C2D12),
+                      ]
+                    : const [
+                        Color(0xFFFEF9C3),
+                        Color(0xFFF59E0B),
+                        Color(0xFFD97706),
+                        Color(0xFF78350F),
+                      ],
+                const [0.0, 0.36, 0.72, 1.0],
+              ),
+          );
+          // Rotating Authentic Interwoven Rattan Strips (clipped cleanly inside sphere!)
+          canvas.save();
+          canvas.clipPath(
+            Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: r - 0.5)),
+          );
+          canvas.rotate(spin);
+          final weaveDark = Paint()
+            ..color = const Color(0xFF78350F).withValues(alpha: 0.78)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.45;
+          final weaveLight = Paint()
+            ..color = const Color(0xFFFEF3C7).withValues(alpha: 0.72)
+            ..style = PaintingStyle.stroke
             ..strokeWidth = 1.1;
-          canvas.drawLine(const Offset(-4, -3), const Offset(4, 3), _pxStroke);
-          canvas.drawLine(const Offset(-4, 3), const Offset(4, -3), _pxStroke);
+          for (var band = 0; band < 3; band++) {
+            canvas.save();
+            canvas.rotate(band * (math.pi / 3.0));
+            canvas.drawOval(
+              Rect.fromCenter(center: Offset.zero, width: r * 2.0, height: r * 0.88),
+              weaveDark,
+            );
+            canvas.drawOval(
+              Rect.fromCenter(
+                center: const Offset(0, -0.7),
+                width: r * 1.9,
+                height: r * 0.72,
+              ),
+              weaveLight,
+            );
+            canvas.restore();
+          }
+          canvas.restore();
+          // Crisp specular highlight bead on upper-left of rattan sphere
+          canvas.drawCircle(
+            Offset(-r * 0.32, -r * 0.32),
+            r * 0.24,
+            Paint()..color = Colors.white.withValues(alpha: 0.65),
+          );
           canvas.restore();
         } else if (match.sport == PlayerSportActivity.badminton) {
+          // HD Tournament Feathered Badminton Shuttlecock (5 fanned goose feathers + red-gold collar + 3D cork!)
           final heading = match.ballVel.distanceSquared > 4.0
-              ? math.atan2(
-                  match.ballVel.dy,
-                  match.ballVel.dx,
-                )
+              ? math.atan2(match.ballVel.dy, match.ballVel.dx)
               : 0.0;
+          final sc = altScale * 1.12;
           canvas.save();
           canvas.translate(visualPos.dx, visualPos.dy);
           canvas.rotate(heading);
-          final cone = Path()
-            ..moveTo(2.0, 0)
-            ..lineTo(-7.5, -4.6)
-            ..lineTo(-7.5, 4.6)
-            ..close();
-          _pxFill.color = Colors.white;
-          canvas.drawPath(cone, _pxFill);
-          _pxStroke
-            ..color = const Color(0xFF94A3B8)
-            ..strokeWidth = 0.9;
-          canvas.drawPath(cone, _pxStroke);
-          _pxFill.color = const Color(0xFFEF4444);
-          canvas.drawCircle(const Offset(2.8, 0), 2.9, _pxFill);
+          canvas.scale(sc);
+
+          // 5 Layered Fanned Goose Feathers (`-11.5..+1.5`)
+          const featherAngles = <double>[-0.36, -0.18, 0.0, 0.18, 0.36];
+          for (var f = 0; f < featherAngles.length; f++) {
+            final a = featherAngles[f];
+            canvas.save();
+            canvas.rotate(a);
+            final feather = Path()
+              ..moveTo(1.2, 0)
+              ..quadraticBezierTo(-5.0, -2.2, -11.2, -1.6)
+              ..lineTo(-11.2, 1.6)
+              ..quadraticBezierTo(-5.0, 2.2, 1.2, 0)
+              ..close();
+            canvas.drawPath(
+              feather,
+              Paint()
+                ..color = isOnFire
+                    ? const Color(0xFFFEF3C7)
+                    : (f.isEven
+                        ? const Color(0xFFFFFFFF)
+                        : const Color(0xFFF1F5F9)),
+            );
+            canvas.drawPath(
+              feather,
+              Paint()
+                ..color = const Color(0xFF475569).withValues(alpha: 0.65)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 0.75,
+            );
+            // Center feather quill shaft
+            canvas.drawLine(
+              const Offset(0.8, 0),
+              const Offset(-10.2, 0),
+              Paint()
+                ..color = const Color(0xFFCBD5E1)
+                ..strokeWidth = 0.6,
+            );
+            canvas.restore();
+          }
+          // Twin stitched cord rings wrapping the feather skirt
+          canvas.drawLine(
+            const Offset(-4.0, -3.2),
+            const Offset(-4.0, 3.2),
+            Paint()
+              ..color = const Color(0xFF94A3B8)
+              ..strokeWidth = 0.9,
+          );
+          canvas.drawLine(
+            const Offset(-7.2, -4.4),
+            const Offset(-7.2, 4.4),
+            Paint()
+              ..color = const Color(0xFFCBD5E1)
+              ..strokeWidth = 0.85,
+          );
+          // Gold-Crimson Tournament Collar Tape
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              const Rect.fromLTWH(0.2, -2.7, 2.3, 5.4),
+              const Radius.circular(0.8),
+            ),
+            Paint()..color = const Color(0xFFDC2626),
+          );
+          canvas.drawRect(
+            const Rect.fromLTWH(0.2, -2.4, 0.9, 4.8),
+            Paint()..color = const Color(0xFFFACC15),
+          );
+          // Rounded 3D Cork Nose Tip with Specular Glint
+          canvas.drawCircle(
+            const Offset(3.4, 0),
+            3.3,
+            Paint()
+              ..shader = ui.Gradient.radial(
+                const Offset(2.4, -1.1),
+                4.2,
+                const [
+                  Color(0xFFFFFFFF),
+                  Color(0xFFF8FAFC),
+                  Color(0xFFCBD5E1),
+                ],
+                const [0.0, 0.55, 1.0],
+              ),
+          );
+          canvas.drawCircle(
+            const Offset(3.4, 0),
+            3.3,
+            Paint()
+              ..color = const Color(0xFF1E293B).withValues(alpha: 0.65)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.8,
+          );
           canvas.restore();
         } else {
-          _pxFill.color = const Color(0xFFFFFBEB);
-          canvas.drawCircle(visualPos, 4.0, _pxFill);
-          _pxFill.color = Colors.white;
-          canvas.drawCircle(visualPos.translate(-1, -1), 1.4, _pxFill);
-          _pxStroke
-            ..color = const Color(0xFFF59E0B)
-            ..strokeWidth = 1.0;
-          canvas.drawCircle(visualPos, 4.0, _pxStroke);
+          // HD ITTF 3-Star Competition Table Tennis Ball (`r = 5.6 * altScale` with live rotating spin band!)
+          final r = 5.6 * altScale;
+          canvas.save();
+          canvas.translate(visualPos.dx, visualPos.dy);
+          // Crisp outer shadow ring for razor visibility on blue & crimson surfaces
+          canvas.drawCircle(
+            Offset.zero,
+            r + 0.9,
+            Paint()..color = const Color(0xFF0F172A).withValues(alpha: 0.55),
+          );
+          // 3D Optic Spherical Shading (bright highlight -> pearl white -> subtle royal-blue table reflection!)
+          canvas.drawCircle(
+            Offset.zero,
+            r,
+            Paint()
+              ..shader = ui.Gradient.radial(
+                Offset(-r * 0.34, -r * 0.34),
+                r * 1.45,
+                isOnFire
+                    ? const [
+                        Color(0xFFFFFFFF),
+                        Color(0xFFFEF08A),
+                        Color(0xFFF97316),
+                      ]
+                    : const [
+                        Color(0xFFFFFFFF),
+                        Color(0xFFFFFBEB),
+                        Color(0xFFDBEAFE),
+                      ],
+                const [0.0, 0.55, 1.0],
+              ),
+          );
+          // Live Rotating ITTF 3-Star Spin Equator Stripe (visibly spins faster during Topspin & Curve Spin!)
+          canvas.save();
+          canvas.clipPath(
+            Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: r - 0.3)),
+          );
+          final spinSpd = isOnFire
+              ? 24.0
+              : (match.ballIsSpecialShot ? 20.0 : 10.0);
+          final spinOffset = math.sin(timeSec * spinSpd) * r * 0.65;
+          canvas.drawLine(
+            Offset(-r, spinOffset),
+            Offset(r, spinOffset * 0.4),
+            Paint()
+              ..color = (isOnFire
+                      ? const Color(0xFFDC2626)
+                      : (match.ballIsSpecialShot
+                          ? const Color(0xFF059669)
+                          : const Color(0xFFF59E0B)))
+                  .withValues(alpha: 0.78)
+              ..strokeWidth = 1.5,
+          );
+          canvas.restore();
+          // Bright specular dot
+          canvas.drawCircle(
+            Offset(-r * 0.30, -r * 0.32),
+            r * 0.28,
+            Paint()..color = Colors.white,
+          );
+          canvas.restore();
         }
       }
 
@@ -3190,6 +3626,45 @@ class LobbySportsCanvasPainter {
     final eased = _easeOutQuart(t);
     final fade = (1.0 - t).clamp(0.0, 1.0);
     final rng = PixelFxRng(vfx.seed);
+
+    if (vfx.kind == SportsVfxKind.jumpRing) {
+      // PixelFX Explosive Takeoff Ring + Rising Vertical Wind-Streak Lines (rotates cleanly upright!)
+      final ramp = vfx.customRamp ?? (vfx.isPower ? _kRampFire : _kRampCyan);
+      canvas.save();
+      canvas.translate(vfx.pos.dx, vfx.pos.dy);
+      if (cameraRotationRad.abs() > 0.01) {
+        canvas.rotate(-cameraRotationRad);
+      }
+      final rx = 8.0 + eased * (vfx.isPower ? 26.0 : 18.0);
+      final ry = rx * 0.42;
+      // Expanding glowing floor takeoff ellipse
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: rx * 2, height: ry * 2),
+        Paint()
+          ..color = ramp[2].withValues(alpha: fade * 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = vfx.isPower ? 2.6 : 2.0,
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: rx * 1.45, height: ry * 1.45),
+        Paint()
+          ..color = const Color(0xFFFFFFFF).withValues(alpha: fade * 0.72)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+      // 4 Upward vertical wind-streak speed risers framing the jumping character!
+      for (var w = 0; w < 4; w++) {
+        final sx = (w - 1.5) * 10.5;
+        final sy = -6.0 - eased * (vfx.isPower ? 36.0 : 24.0) - (w.isEven ? 4.0 : 0.0);
+        final streakH = (vfx.isPower ? 12.0 : 8.0) * fade;
+        canvas.drawRect(
+          Rect.fromLTWH(_snap(sx), _snap(sy), 2.0, math.max(2.0, streakH)),
+          Paint()..color = (w == 1 || w == 2 ? Colors.white : ramp[3]).withValues(alpha: fade * 0.88),
+        );
+      }
+      canvas.restore();
+      return;
+    }
 
     if (vfx.kind == SportsVfxKind.dashTrail) {
       final ramp = vfx.customRamp ?? _kRampCyan;

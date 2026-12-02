@@ -2697,7 +2697,39 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     }
 
     final jumpY = -slot.jumpZ;
-    final shadowScale = (1.0 - slot.jumpZ / 55.0).clamp(0.55, 1.0);
+    final shadowScale = (1.0 - slot.jumpZ / 55.0).clamp(0.48, 1.0);
+    // Mid-Air Jump Aura + Vertical Wind-Streak Lines when leaping for a Jump Smash / Roll Spike!
+    if (slot.jumpZ > 3.5) {
+      final airNorm = (slot.jumpZ / 36.0).clamp(0.0, 1.0);
+      final jumpCol = slot.swingSkill == SportsSkillType.power
+          ? const Color(0xFFF97316)
+          : const Color(0xFF38BDF8);
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: const Offset(0, 4),
+          width: 28 + airNorm * 10,
+          height: 11 + airNorm * 4,
+        ),
+        Paint()
+          ..color = jumpCol.withValues(alpha: 0.36 * airNorm)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      );
+      final streakPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.52 * airNorm)
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(
+        Offset(-14, jumpY - 2),
+        Offset(-14, jumpY + 12 + airNorm * 8),
+        streakPaint,
+      );
+      canvas.drawLine(
+        Offset(14, jumpY - 4),
+        Offset(14, jumpY + 10 + airNorm * 8),
+        streakPaint,
+      );
+    }
     canvas.drawOval(
       Rect.fromCenter(
         center: const Offset(0, 4),

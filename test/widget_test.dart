@@ -35,6 +35,7 @@ import 'package:student_portal_app/school_lobby/school_lobby_config.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_controls.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_engine.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_modals.dart';
+import 'package:student_portal_app/school_lobby/school_lobby_screen.dart';
 import 'package:student_portal_app/school_lobby/pixelfx_engine.dart';
 import 'package:student_portal_app/school_lobby/sovereign_story_data.dart';
 import 'package:student_portal_app/school_lobby/sovereign_story_screen.dart';
@@ -4825,11 +4826,12 @@ void main() {
       expect(hostMatch.containsUser('2024-00202'), isTrue);
       expect(hostMatch.slotForUser('2024-00202')!.team, 1);
 
-      // 4. Start Match (fills remaining 4 slots with Campus Bots -> 6 players total!) & step 2.5D physics!
+      // 4. Start Match (fills remaining 4 slots with Campus Bots -> 6 players total!) & step through Enemy VS Intro + Countdown + 2.5D physics!
       sports.startHostedMatch(fillEmptyWithBots: true);
       expect(hostMatch.players.every((p) => p.isOccupied), isTrue);
       expect(hostMatch.players.length, 6);
-      for (var i = 0; i < 60; i++) {
+      expect(hostMatch.phase, SportsMatchPhase.intro);
+      for (var i = 0; i < 85; i++) {
         sports.tick(0.04, localMoveInput: const Offset(0.5, 0.2));
       }
       expect(hostMatch.phase, SportsMatchPhase.playing);
@@ -4953,9 +4955,9 @@ void main() {
       expect(service.progress.hasActiveTreat, isTrue);
       expect(service.progress.treatRemainingFraction, greaterThan(0.5));
 
-      // 6. Zero Walk-Path overlap with relocated Top-Right Table Tennis Table & all 3 Sports Complex courts!
+      // 6. Zero Walk-Path overlap with enlarged HD Top-Right Table Tennis Table & all 3 Sports Complex courts!
       final sportsPaths = walkPathsForRoom(LobbyRoomId.sportsComplex);
-      const ttTable = Rect.fromLTWH(938, 280, 108, 64);
+      const ttTable = Rect.fromLTWH(916, 224, 224, 160);
       final ttCourt = sportsCourtBoundsFor(PlayerSportActivity.tableTennis);
       final sepakCourt = sportsCourtBoundsFor(PlayerSportActivity.sepakTakraw);
       final badmCourt = sportsCourtBoundsFor(PlayerSportActivity.badminton);
@@ -4977,14 +4979,14 @@ void main() {
       final sports = LobbySportsMatchService.instance;
       sports.resetForTesting();
 
-      // 1. Relocated Table Tennis sits cleanly in Top-Right Wing (`800, 184, 384, 256`) strictly ABOVE the East Door horizontal path (`y=476..536`)!
+      // 1. Enlarged HD Table Tennis sits cleanly in Top-Right Wing (`768, 160, 520, 292`) strictly ABOVE the East Door horizontal path (`y=476..536`)!
       final ttCourt = sportsCourtBoundsFor(PlayerSportActivity.tableTennis);
-      expect(ttCourt, const Rect.fromLTWH(800, 184, 384, 256));
+      expect(ttCourt, const Rect.fromLTWH(768, 160, 520, 292));
       for (final seg in walkPathsForRoom(LobbyRoomId.sportsComplex)) {
         expect(
           seg.rect.overlaps(ttCourt.inflate(10.0)),
           isFalse,
-          reason: 'Path ${seg.rect} must keep >=10px clear margin from relocated Table Tennis court $ttCourt',
+          reason: 'Path ${seg.rect} must keep >=10px clear margin from enlarged HD Table Tennis court $ttCourt',
         );
       }
 
@@ -5058,13 +5060,34 @@ void main() {
       expect(ttMatch, isNotNull);
       expect(ttMatch!.connectionMode, SportsConnectionMode.localWifiLan);
       sports.startHostedMatch(fillEmptyWithBots: true);
-      for (var i = 0; i < 45; i++) {
+      expect(ttMatch.phase, SportsMatchPhase.intro);
+      expect(ttMatch.introTimer, greaterThan(1.5));
+      for (var i = 0; i < 85; i++) {
         sports.tick(0.04, localMoveInput: Offset.zero);
       }
       expect(ttMatch.phase, SportsMatchPhase.playing);
 
-      // Move ball into local player's hitting zone & fire Table Tennis CURVE SPIN special!
+      // Verify Jump Ring VFX + Fireball Smash on Power Shot!
       final mySlot = sports.localPlayerSlot!;
+      ttMatch.ballPos = mySlot.pos + const Offset(16, 0);
+      ttMatch.ballVel = const Offset(-80, 0);
+      ttMatch.ballZ = 24.0;
+      ttMatch.lastTouchTeam = 1;
+      sports.triggerLocalSkill(
+        skill: SportsSkillType.power,
+        aimInput: const Offset(0.0, 0.4),
+      );
+      expect(mySlot.jumpVz, greaterThan(100.0));
+      expect(ttMatch.ballIsPowerShot, isTrue);
+      expect(
+        ttMatch.vfxList.any((v) => v.kind == SportsVfxKind.jumpRing),
+        isTrue,
+      );
+
+      // Tick past cooldown & fire Table Tennis CURVE SPIN special!
+      for (var i = 0; i < 12; i++) {
+        sports.tick(0.04, localMoveInput: Offset.zero);
+      }
       ttMatch.ballPos = mySlot.pos + const Offset(16, 0);
       ttMatch.ballVel = const Offset(-80, 0);
       ttMatch.ballZ = 24.0;
@@ -5082,6 +5105,47 @@ void main() {
       expect(mySlot.dashCooldown, greaterThan(1.0));
       expect(mySlot.dashTimer, greaterThan(0.1));
 
+      sports.leaveCurrentMatch();
+
+      // 3b. Verify Animated VS Enemy Intro Overlay renders cleanly in BOTH Portrait & compact Landscape with 1-tap Skip!
+      final sepakIntroMatch = sports.hostMatch(
+        mode: SportsMatchMode.sepakTakraw3v3,
+        hostUserId: '2026-99003',
+        hostNickname: 'Kiko',
+        hostLook: const LobbyAvatarLook(),
+        connectionMode: SportsConnectionMode.localWifiLan,
+        startLanSocket: false,
+      )!;
+      sports.startHostedMatch(fillEmptyWithBots: true);
+      expect(sepakIntroMatch.phase, SportsMatchPhase.intro);
+      var skippedIntro = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 720,
+              height: 310,
+              child: SportsEnemyIntroOverlay(
+                match: sepakIntroMatch,
+                localTeam: 0,
+                onSkip: () {
+                  skippedIntro = true;
+                  sports.skipIntro();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('sports_enemy_intro_overlay')), findsOneWidget);
+      expect(find.text('VS'), findsOneWidget);
+      expect(find.textContaining('CHALLENGERS'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sports_skip_intro_button')));
+      await tester.pump();
+      expect(skippedIntro, isTrue);
+      expect(sepakIntroMatch.phase, SportsMatchPhase.countdown);
+      expect(tester.takeException(), isNull);
       sports.leaveCurrentMatch();
 
       // 4. Local Wi-Fi / Hotspot LAN Discovery Beacon + Online Multiplayer Tab Switch inside Sports Setup Modal!

@@ -147,26 +147,26 @@ const List<SportsCourtSpotSpec> kSportsCourtSpots = <SportsCourtSpotSpec>[
     courtBounds: Rect.fromLTWH(168, 556, 464, 252),
     netCenter: Offset(400, 682),
   ),
-  // 3. Table Tennis Court (Relocated cleanly to Top-Right Wing `800, 184, 384, 256` — 100% clear of main concourse!)
+  // 3. Enlarged HD Table Tennis Arena (Top-Right Wing `768, 160, 520, 292` — 100% clear of main concourse!)
   SportsCourtSpotSpec(
     id: 'sport_tt_left',
     label: 'Table Tennis (Left Side)',
     sport: PlayerSportActivity.tableTennis,
     side: 0,
-    playerPos: Offset(884, 312),
+    playerPos: Offset(852, 304),
     facing: AvatarFacing.right,
-    courtBounds: Rect.fromLTWH(800, 184, 384, 256),
-    netCenter: Offset(992, 312),
+    courtBounds: Rect.fromLTWH(768, 160, 520, 292),
+    netCenter: Offset(1028, 304),
   ),
   SportsCourtSpotSpec(
     id: 'sport_tt_right',
     label: 'Table Tennis (Right Side)',
     sport: PlayerSportActivity.tableTennis,
     side: 1,
-    playerPos: Offset(1100, 312),
+    playerPos: Offset(1204, 304),
     facing: AvatarFacing.left,
-    courtBounds: Rect.fromLTWH(800, 184, 384, 256),
-    netCenter: Offset(992, 312),
+    courtBounds: Rect.fromLTWH(768, 160, 520, 292),
+    netCenter: Offset(1028, 304),
   ),
 ];
 
@@ -586,13 +586,13 @@ const List<LobbyFurniturePiece> _kV3SportsComplexPieces = <LobbyFurniturePiece>[
   // Top Spectator & Rest Benches (64x48 each, clear of courts)
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 224, y: 106),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 448, y: 106),
-  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 960, y: 106),
+  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 996, y: 98),
   // Bottom Sideline Rest Benches
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 224, y: 868),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 448, y: 868),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 880, y: 868),
-  // Water Coolers & Potted Plants
-  LobbyFurniturePiece(spriteKey: 'water-cooler', x: 1248, y: 124),
+  // Water Coolers & Potted Plants (clear of enlarged Table Tennis arena `768..1288`)
+  LobbyFurniturePiece(spriteKey: 'water-cooler', x: 1320, y: 164),
   LobbyFurniturePiece(spriteKey: 'plant-tall', x: 128, y: 106),
   LobbyFurniturePiece(spriteKey: 'plant-tall', x: 1344, y: 106),
   LobbyFurniturePiece(spriteKey: 'plant-tall', x: 128, y: 856),
@@ -773,12 +773,12 @@ List<LobbyRestSpot> _buildV3RestSpots() {
       id: 'rest_sports_bench_3',
       label: 'Table Tennis North Bench',
       room: LobbyRoomId.sportsComplex,
-      x: 992,
-      y: 122,
+      x: 1028,
+      y: 114,
       facing: AvatarFacing.down,
       canSleepFlat: false,
-      standX: 992,
-      standY: 162,
+      standX: 1028,
+      standY: 146,
     ),
     const LobbyRestSpot(
       id: 'rest_sports_bench_4',
@@ -1292,9 +1292,9 @@ const List<InteractiveZone> kV3CampusZones = <InteractiveZone>[
     subtitle: 'Host or join a fast 1v1 ping-pong match!',
     kind: InteractiveZoneKind.sportsCourt,
     room: LobbyRoomId.sportsComplex,
-    x: 884,
-    y: 312,
-    radius: 94,
+    x: 852,
+    y: 304,
+    radius: 104,
     accentColor: 0xFF38BDF8,
   ),
   InteractiveZone(
@@ -1303,9 +1303,9 @@ const List<InteractiveZone> kV3CampusZones = <InteractiveZone>[
     subtitle: 'Join the opposite side of the ping-pong table!',
     kind: InteractiveZoneKind.sportsCourt,
     room: LobbyRoomId.sportsComplex,
-    x: 1100,
-    y: 312,
-    radius: 94,
+    x: 1204,
+    y: 304,
+    radius: 104,
     accentColor: 0xFF38BDF8,
   ),
 
@@ -1510,12 +1510,12 @@ List<Rect> _buildV3RoomSolids(LobbyRoomId room) {
       solids.add(const Rect.fromLTWH(1118, 728, 68, 36)); // Coffee table
       break;
     case LobbyRoomId.sportsComplex:
-      // Relocated Ping-pong table solid center (Top-Right Wing `938..1046, 282..342` — players stand cleanly on left/right sides!)
-      solids.add(const Rect.fromLTWH(938, 282, 108, 60));
+      // Enlarged HD Tournament Ping-pong table solid (`916..1140, 226..382` — players stand cleanly on left/right ends!)
+      solids.add(const Rect.fromLTWH(916, 226, 224, 156));
       // Top & bottom spectator bench bodies (64x48)
       solids.add(const Rect.fromLTWH(224, 106, 64, 34));
       solids.add(const Rect.fromLTWH(448, 106, 64, 34));
-      solids.add(const Rect.fromLTWH(960, 106, 64, 34));
+      solids.add(const Rect.fromLTWH(996, 98, 64, 34));
       solids.add(const Rect.fromLTWH(224, 868, 64, 34));
       solids.add(const Rect.fromLTWH(448, 868, 64, 34));
       solids.add(const Rect.fromLTWH(880, 868, 64, 34));
