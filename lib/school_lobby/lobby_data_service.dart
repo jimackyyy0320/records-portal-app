@@ -10,6 +10,7 @@ import '../services/session_service.dart';
 import 'account_save_sync_service.dart';
 import 'lobby_exam_bank.dart';
 import 'lobby_shop_service.dart';
+import 'lobby_sports_gear.dart';
 import 'sovereign_story_data.dart';
 
 /// Persistent + real-time record of a student's claimed Grade 11 or Grade 12
@@ -503,6 +504,7 @@ class StudentLobbyProgress {
   final Set<String> unlockedCosmetics;
   final List<String> answeredQuestionIds;
   final LobbyTableDecorConfig tableDecor;
+  final LobbySportsGearConfig sportsGear;
   final String? assignedDeskSpotId;
   final String? activeTreatId;
   final int treatExpiresAtMs;
@@ -527,6 +529,7 @@ class StudentLobbyProgress {
     this.unlockedCosmetics = LobbyShopService.kStarterUnlockedCosmetics,
     this.answeredQuestionIds = const [],
     this.tableDecor = const LobbyTableDecorConfig(),
+    this.sportsGear = const LobbySportsGearConfig(),
     this.assignedDeskSpotId,
     this.activeTreatId,
     this.treatExpiresAtMs = 0,
@@ -628,6 +631,7 @@ class StudentLobbyProgress {
     Set<String>? unlockedCosmetics,
     List<String>? answeredQuestionIds,
     LobbyTableDecorConfig? tableDecor,
+    LobbySportsGearConfig? sportsGear,
     String? assignedDeskSpotId,
     String? activeTreatId,
     bool clearActiveTreat = false,
@@ -655,6 +659,7 @@ class StudentLobbyProgress {
       unlockedCosmetics: unlockedCosmetics ?? this.unlockedCosmetics,
       answeredQuestionIds: answeredQuestionIds ?? this.answeredQuestionIds,
       tableDecor: tableDecor ?? this.tableDecor,
+      sportsGear: sportsGear ?? this.sportsGear,
       assignedDeskSpotId: assignedDeskSpotId ?? this.assignedDeskSpotId,
       activeTreatId:
           clearActiveTreat ? null : (activeTreatId ?? this.activeTreatId),
@@ -714,6 +719,12 @@ class StudentLobbyProgress {
     final decor = rawDecor is Map
         ? LobbyTableDecorConfig.fromJson(Map<String, dynamic>.from(rawDecor))
         : const LobbyTableDecorConfig();
+    final rawSportsGear = json['sportsGear'];
+    final gear = rawSportsGear is Map
+        ? LobbySportsGearConfig.fromJson(
+            Map<String, dynamic>.from(rawSportsGear),
+          )
+        : const LobbySportsGearConfig();
     return StudentLobbyProgress(
       xp: (json['xp'] as num?)?.toInt() ?? 0,
       spentXp: (json['spentXp'] as num?)?.toInt() ?? 0,
@@ -729,6 +740,7 @@ class StudentLobbyProgress {
       unlockedCosmetics: unlocked,
       answeredQuestionIds: answered,
       tableDecor: decor,
+      sportsGear: gear,
       assignedDeskSpotId: json['assignedDeskSpotId']?.toString().trim().isNotEmpty == true
           ? json['assignedDeskSpotId'].toString().trim()
           : null,
@@ -760,6 +772,7 @@ class StudentLobbyProgress {
         'unlockedCosmetics': unlockedCosmetics.toList(),
         'answeredQuestionIds': answeredQuestionIds,
         'tableDecor': tableDecor.toJson(),
+        'sportsGear': sportsGear.toJson(),
         if (assignedDeskSpotId != null) 'assignedDeskSpotId': assignedDeskSpotId,
         if (activeTreatId != null) 'activeTreatId': activeTreatId,
         if (treatExpiresAtMs > 0) 'treatExpiresAtMs': treatExpiresAtMs,
@@ -2499,6 +2512,13 @@ class LobbyDataService extends ChangeNotifier {
       unlockedCosmetics: unionUnlocked,
       answeredQuestionIds: mergedAnswered,
       tableDecor: resolvedDecor,
+      sportsGear: cloudWinsTie
+          ? cloud.sportsGear
+          : (localProgress.sportsGear.badmintonGearId != 'badm_classic' ||
+                  localProgress.sportsGear.tableTennisGearId != 'tt_classic' ||
+                  localProgress.sportsGear.sepakGearId != 'sepak_classic'
+              ? localProgress.sportsGear
+              : cloud.sportsGear),
       assignedDeskSpotId: resolvedDeskSpot,
       activeTreatId: cloud.treatExpiresAtMs > localProgress.treatExpiresAtMs
           ? cloud.activeTreatId
@@ -2553,48 +2573,28 @@ class LobbyDataService extends ChangeNotifier {
     await AccountSaveSyncService.instance.hydrateFromGoogleSheets(session);
   }
 
-  /// Awards casual Sportsmanship XP for completing a P2P Sports Complex match!
-  /// Protected against unlimited EXP farming via `kDailySportsXpCap` (`30 XP/day`)
-  /// and `kSportsXpCooldownMs` (`3 min` cooldown between XP-earning matches).
+  /// Updates and persists the student's equipped PixelFX Sports Equipment
+  /// (Badminton Racket, Table Tennis Paddle, Sepak Takraw Cleats/Wraps).
+  Future<void> updateSportsGear(LobbySportsGearConfig gear) async {
+    final safeGear = LobbyShopService.instance.sanitizeSportsGearForUnlocked(
+      gear,
+      isFaculty: _isFaculty,
+    );
+    _progress = _progress.copyWith(sportsGear: safeGear);
+    await _saveProgress();
+    notifyListeners();
+  }
+
+  /// Sports Complex matches are purely for casual recreation and sportsmanship —
+  /// NEVER award XP points for sports games (keeps EXP strictly academic!).
   Future<({int xpGranted, String? capReason})> awardSportsMatchXp({
     required int xp,
     int? nowMs,
   }) async {
-    if (xp <= 0) return (xpGranted: 0, capReason: null);
-    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
-    final freshProg = _progressWithFreshDailyBucket(now);
-
-    if (freshProg.lastSportsXpAtMs > 0 &&
-        now - freshProg.lastSportsXpAtMs < kSportsXpCooldownMs) {
-      final remSec =
-          ((kSportsXpCooldownMs - (now - freshProg.lastSportsXpAtMs)) / 1000)
-              .ceil();
-      return (
-        xpGranted: 0,
-        capReason:
-            'Sports XP cooldown active (${remSec}s) — match played for fun!',
-      );
-    }
-
-    final headroom =
-        math.max(0, kDailySportsXpCap - freshProg.dailySportsXpEarned);
-    final granted = math.min(xp, headroom);
-    if (granted <= 0) {
-      return (
-        xpGranted: 0,
-        capReason:
-            'Daily Sports XP limit ($kDailySportsXpCap/$kDailySportsXpCap XP) reached today — keep playing for fun!',
-      );
-    }
-
-    _progress = freshProg.copyWith(
-      xp: freshProg.xp + granted,
-      dailySportsXpEarned: freshProg.dailySportsXpEarned + granted,
-      lastSportsXpAtMs: now,
+    return (
+      xpGranted: 0,
+      capReason: 'Sports games are for casual fun — 0 XP awarded.',
     );
-    await _saveProgress();
-    notifyListeners();
-    return (xpGranted: granted, capReason: null);
   }
 
   /// Phase 4: All Subject Chests start completely empty (`reviewers: const []`)

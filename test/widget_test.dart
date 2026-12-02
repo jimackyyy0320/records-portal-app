@@ -27,6 +27,8 @@ import 'package:student_portal_app/school_lobby/lobby_presence_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_radio_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_shop_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_sports_engine.dart';
+import 'package:student_portal_app/school_lobby/lobby_sports_gear.dart';
+import 'package:student_portal_app/school_lobby/lobby_sports_lan_service.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_atmosphere.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_avatar.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_config.dart';
@@ -4933,13 +4935,13 @@ void main() {
       }
       expect(totalQuizXp, LobbyDataService.kDailyQuizXpCap);
 
-      // 4. Anti-Farm Daily Sports XP Cap (30 XP/day) + 3-minute cooldown
+      // 4. Strictly 0 XP awarded for casual sports matches!
+      final xpBeforeSports = service.progress.xp;
       final t0 = DateTime.now().millisecondsSinceEpoch;
       final s1 = await service.awardSportsMatchXp(xp: 8, nowMs: t0);
-      expect(s1.xpGranted, 8);
-      final sTooSoon = await service.awardSportsMatchXp(xp: 8, nowMs: t0 + 10000);
-      expect(sTooSoon.xpGranted, 0);
-      expect(sTooSoon.capReason, isNotNull);
+      expect(s1.xpGranted, 0);
+      expect(s1.capReason, isNotNull);
+      expect(service.progress.xp, xpBeforeSports);
 
       // 5. Food/Drink Treat visibly expires & clears over time
       final bought = await service.purchaseCampusTreat(
@@ -4951,18 +4953,186 @@ void main() {
       expect(service.progress.hasActiveTreat, isTrue);
       expect(service.progress.treatRemainingFraction, greaterThan(0.5));
 
-      // 6. Zero Walk-Path overlap with Table Tennis Table & all 3 Sports Complex courts!
+      // 6. Zero Walk-Path overlap with relocated Top-Right Table Tennis Table & all 3 Sports Complex courts!
       final sportsPaths = walkPathsForRoom(LobbyRoomId.sportsComplex);
-      const ttTable = Rect.fromLTWH(896, 464, 108, 64);
-      const ttCourt = Rect.fromLTWH(768, 360, 364, 272);
-      const sepakCourt = Rect.fromLTWH(168, 192, 464, 244);
-      const badmCourt = Rect.fromLTWH(168, 556, 464, 252);
+      const ttTable = Rect.fromLTWH(938, 280, 108, 64);
+      final ttCourt = sportsCourtBoundsFor(PlayerSportActivity.tableTennis);
+      final sepakCourt = sportsCourtBoundsFor(PlayerSportActivity.sepakTakraw);
+      final badmCourt = sportsCourtBoundsFor(PlayerSportActivity.badminton);
       for (final seg in sportsPaths) {
         expect(seg.rect.overlaps(ttTable), isFalse);
         expect(seg.rect.overlaps(ttCourt), isFalse);
         expect(seg.rect.overlaps(sepakCourt), isFalse);
         expect(seg.rect.overlaps(badmCourt), isFalse);
       }
+    },
+  );
+
+  testWidgets(
+    'Virtual School Lobby v3.3: Relocated Table Tennis, Zero Sports XP, Local Wi-Fi LAN + Online Switch, Unity+PixelFX Skills/Dash & PixelFX Sports Gear Shop',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final service = LobbyDataService.instance;
+      await service.init('2026-99003');
+      final sports = LobbySportsMatchService.instance;
+      sports.resetForTesting();
+
+      // 1. Relocated Table Tennis sits cleanly in Top-Right Wing (`800, 184, 384, 256`) strictly ABOVE the East Door horizontal path (`y=476..536`)!
+      final ttCourt = sportsCourtBoundsFor(PlayerSportActivity.tableTennis);
+      expect(ttCourt, const Rect.fromLTWH(800, 184, 384, 256));
+      for (final seg in walkPathsForRoom(LobbyRoomId.sportsComplex)) {
+        expect(
+          seg.rect.overlaps(ttCourt.inflate(10.0)),
+          isFalse,
+          reason: 'Path ${seg.rect} must keep >=10px clear margin from relocated Table Tennis court $ttCourt',
+        );
+      }
+
+      // 2. PixelFX Sports Gear Shop: 12 items (4 Badminton Rackets, 4 Table Tennis Paddles, 4 Sepak Boots),
+      //    purchase & equip persists cleanly and merges across cloud payloads!
+      expect(kSportsGearCatalog.length, 12);
+      expect(sportsGearForCategory('sport_badminton').length, 4);
+      expect(sportsGearForCategory('sport_table_tennis').length, 4);
+      expect(sportsGearForCategory('sport_sepak_takraw').length, 4);
+
+      final shop = LobbyShopService.instance;
+      final jadeRacket = shop
+          .itemsForCategory('sport_badminton')
+          .firstWhere((i) => i.partId == 'badm_emerald_wind');
+      expect(jadeRacket.isSportsGear, isTrue);
+      expect(jadeRacket.xpCost, 80);
+
+      // Give student enough XP across two daily dungeon buckets to unlock & equip Zephyr Jade Racket (80 XP)
+      final day1Ms = DateTime.now().millisecondsSinceEpoch;
+      await service.awardDungeonXp(60, nowMs: day1Ms);
+      await service.awardDungeonXp(60, nowMs: day1Ms + 86400000);
+      final purchased = await service.purchaseShopCosmetic(
+        itemKey: jadeRacket.itemKey,
+        costXp: jadeRacket.xpCost,
+      );
+      expect(purchased, isTrue);
+      final updatedGear = shop.applyItemToSportsGear(
+        service.progress.sportsGear,
+        jadeRacket,
+      );
+      await service.updateSportsGear(updatedGear);
+      expect(service.progress.sportsGear.badmintonGearId, 'badm_emerald_wind');
+
+      // Verify Shop Modal renders the 3rd "🏸 Sports" tab cleanly with PixelFX thumbnails!
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showCampusShopModal(
+                  context: ctx,
+                  currentLook: const LobbyAvatarLook(),
+                  isFaculty: false,
+                  initialCategory: 'sport_badminton',
+                  studentId: '2026-99003',
+                  studentName: 'Kiko',
+                ),
+                child: const Text('Open Gear Shop'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Gear Shop'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('Zephyr Jade Racket'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      Navigator.of(tester.element(find.textContaining('Zephyr Jade Racket'))).pop();
+      await tester.pumpAndSettle();
+
+      // 3. Unity + PixelFX Tactical Skills & Quick-Step Dash (Badminton Net Drop, Table Tennis Curve Spin, Sepak Dive Save!)
+      final ttMatch = sports.hostMatch(
+        mode: SportsMatchMode.tableTennis1v1,
+        hostUserId: '2026-99003',
+        hostNickname: 'Kiko',
+        hostLook: const LobbyAvatarLook(),
+        connectionMode: SportsConnectionMode.localWifiLan,
+        startLanSocket: false,
+      );
+      expect(ttMatch, isNotNull);
+      expect(ttMatch!.connectionMode, SportsConnectionMode.localWifiLan);
+      sports.startHostedMatch(fillEmptyWithBots: true);
+      for (var i = 0; i < 45; i++) {
+        sports.tick(0.04, localMoveInput: Offset.zero);
+      }
+      expect(ttMatch.phase, SportsMatchPhase.playing);
+
+      // Move ball into local player's hitting zone & fire Table Tennis CURVE SPIN special!
+      final mySlot = sports.localPlayerSlot!;
+      ttMatch.ballPos = mySlot.pos + const Offset(16, 0);
+      ttMatch.ballVel = const Offset(-80, 0);
+      ttMatch.ballZ = 24.0;
+      ttMatch.lastTouchTeam = 1;
+      sports.triggerLocalSkill(
+        skill: SportsSkillType.special,
+        aimInput: const Offset(0.0, 0.8),
+      );
+      expect(mySlot.specialCooldown, greaterThan(2.0));
+      expect(ttMatch.ballIsSpecialShot, isTrue);
+      expect(ttMatch.ballCurveAy.abs(), greaterThan(100.0));
+
+      // Trigger Quick-Step Dash & verify dash burst velocity + cooldown!
+      sports.triggerLocalDash(const Offset(0.0, -1.0));
+      expect(mySlot.dashCooldown, greaterThan(1.0));
+      expect(mySlot.dashTimer, greaterThan(0.1));
+
+      sports.leaveCurrentMatch();
+
+      // 4. Local Wi-Fi / Hotspot LAN Discovery Beacon + Online Multiplayer Tab Switch inside Sports Setup Modal!
+      LobbySportsLanService.instance.injectTestBeacon(
+        LanSportsHostBeacon(
+          matchId: 'lan_host_test_1',
+          modeName: SportsMatchMode.badminton2v2.name,
+          hostUserId: '2026-55555',
+          hostNickname: 'HostCarlo',
+          hostIp: '192.168.43.1',
+          hostPort: 45822,
+          humanCount: 1,
+          maxPlayers: 4,
+          lastSeenMs: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showSportsMatchSetupModal(
+                  context: ctx,
+                  localUserId: '2026-99003',
+                  localNickname: 'Kiko',
+                  localLook: const LobbyAvatarLook(),
+                ),
+                child: const Text('Open LAN Setup'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open LAN Setup'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byKey(const ValueKey('sports_mode_lan_tab')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sports_mode_online_tab')), findsOneWidget);
+      expect(find.textContaining('SAME Wi-Fi or Mobile Hotspot'), findsOneWidget);
+      expect(find.textContaining('HostCarlo'), findsOneWidget);
+      expect(find.text('Join LAN'), findsOneWidget);
+
+      // Switch to Online Multiplayer tab!
+      await tester.tap(find.byKey(const ValueKey('sports_mode_online_tab')));
+      await tester.pump();
+      expect(find.textContaining('different networks'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      Navigator.of(tester.element(find.byKey(const ValueKey('sports_mode_online_tab')))).pop();
+      await tester.pumpAndSettle();
+      sports.resetForTesting();
     },
   );
 }

@@ -147,26 +147,26 @@ const List<SportsCourtSpotSpec> kSportsCourtSpots = <SportsCourtSpotSpec>[
     courtBounds: Rect.fromLTWH(168, 556, 464, 252),
     netCenter: Offset(400, 682),
   ),
-  // 3. Table Tennis Court (Center-Right of Sports Complex)
+  // 3. Table Tennis Court (Relocated cleanly to Top-Right Wing `800, 184, 384, 256` — 100% clear of main concourse!)
   SportsCourtSpotSpec(
     id: 'sport_tt_left',
     label: 'Table Tennis (Left Side)',
     sport: PlayerSportActivity.tableTennis,
     side: 0,
-    playerPos: Offset(860, 496),
+    playerPos: Offset(884, 312),
     facing: AvatarFacing.right,
-    courtBounds: Rect.fromLTWH(768, 360, 364, 272),
-    netCenter: Offset(950, 496),
+    courtBounds: Rect.fromLTWH(800, 184, 384, 256),
+    netCenter: Offset(992, 312),
   ),
   SportsCourtSpotSpec(
     id: 'sport_tt_right',
     label: 'Table Tennis (Right Side)',
     sport: PlayerSportActivity.tableTennis,
     side: 1,
-    playerPos: Offset(1040, 496),
+    playerPos: Offset(1100, 312),
     facing: AvatarFacing.left,
-    courtBounds: Rect.fromLTWH(768, 360, 364, 272),
-    netCenter: Offset(950, 496),
+    courtBounds: Rect.fromLTWH(800, 184, 384, 256),
+    netCenter: Offset(992, 312),
   ),
 ];
 
@@ -354,32 +354,15 @@ const List<LobbyWalkPathSegment> _kV3FacultyPaths = <LobbyWalkPathSegment>[
 ];
 
 const List<LobbyWalkPathSegment> _kV3SportsComplexPaths = <LobbyWalkPathSegment>[
-  // Central Spine separating West Courts (Sepak Takraw / Badminton) & East Table Tennis
+  // Clean Central Vertical Spine (`x: 656..724`) separating West Courts & East Table Tennis Wing
   LobbyWalkPathSegment(
     rect: Rect.fromLTWH(656, 160, 68, 696),
     style: 'wood_aisle',
     borderColor: 0xFFB45309,
   ),
-  // North Bypass Aisle cleanly ABOVE the Table Tennis court (`y < 330`)
+  // Clean Horizontal Concourse (`y: 476..536`) leading directly from East Door — 36px+ below Table Tennis & Sepak, 20px+ above Badminton!
   LobbyWalkPathSegment(
-    rect: Rect.fromLTWH(656, 268, 560, 56),
-    style: 'wood_aisle',
-    borderColor: 0xFFB45309,
-  ),
-  // South Bypass Aisle cleanly BELOW the Table Tennis court (`y > 664`)
-  LobbyWalkPathSegment(
-    rect: Rect.fromLTWH(656, 672, 560, 56),
-    style: 'wood_aisle',
-    borderColor: 0xFFB45309,
-  ),
-  // East Perimeter Concourse connecting North & South bypasses to the Main Lobby Door (`x > 1156`, zero overlap with TT court!)
-  LobbyWalkPathSegment(
-    rect: Rect.fromLTWH(1160, 268, 56, 460),
-    style: 'wood_aisle',
-    borderColor: 0xFFB45309,
-  ),
-  LobbyWalkPathSegment(
-    rect: Rect.fromLTWH(1160, 472, 264, 68),
+    rect: Rect.fromLTWH(656, 476, 768, 60),
     style: 'wood_aisle',
     borderColor: 0xFFB45309,
   ),
@@ -603,7 +586,7 @@ const List<LobbyFurniturePiece> _kV3SportsComplexPieces = <LobbyFurniturePiece>[
   // Top Spectator & Rest Benches (64x48 each, clear of courts)
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 224, y: 106),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 448, y: 106),
-  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 880, y: 106),
+  LobbyFurniturePiece(spriteKey: 'bench-pale', x: 960, y: 106),
   // Bottom Sideline Rest Benches
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 224, y: 868),
   LobbyFurniturePiece(spriteKey: 'bench-pale', x: 448, y: 868),
@@ -790,11 +773,11 @@ List<LobbyRestSpot> _buildV3RestSpots() {
       id: 'rest_sports_bench_3',
       label: 'Table Tennis North Bench',
       room: LobbyRoomId.sportsComplex,
-      x: 920,
+      x: 992,
       y: 122,
       facing: AvatarFacing.down,
       canSleepFlat: false,
-      standX: 920,
+      standX: 992,
       standY: 162,
     ),
     const LobbyRestSpot(
@@ -1306,12 +1289,12 @@ const List<InteractiveZone> kV3CampusZones = <InteractiveZone>[
   InteractiveZone(
     id: 'sport_tt_left',
     label: 'Play Table Tennis',
-    subtitle: 'Watch your avatar play a fast ping-pong rally!',
+    subtitle: 'Host or join a fast 1v1 ping-pong match!',
     kind: InteractiveZoneKind.sportsCourt,
     room: LobbyRoomId.sportsComplex,
-    x: 860,
-    y: 496,
-    radius: 92,
+    x: 884,
+    y: 312,
+    radius: 94,
     accentColor: 0xFF38BDF8,
   ),
   InteractiveZone(
@@ -1320,9 +1303,9 @@ const List<InteractiveZone> kV3CampusZones = <InteractiveZone>[
     subtitle: 'Join the opposite side of the ping-pong table!',
     kind: InteractiveZoneKind.sportsCourt,
     room: LobbyRoomId.sportsComplex,
-    x: 1040,
-    y: 496,
-    radius: 92,
+    x: 1100,
+    y: 312,
+    radius: 94,
     accentColor: 0xFF38BDF8,
   ),
 
@@ -1527,12 +1510,12 @@ List<Rect> _buildV3RoomSolids(LobbyRoomId room) {
       solids.add(const Rect.fromLTWH(1118, 728, 68, 36)); // Coffee table
       break;
     case LobbyRoomId.sportsComplex:
-      // Ping-pong table solid center (players stand cleanly on left/right sides!)
-      solids.add(const Rect.fromLTWH(896, 466, 108, 60));
+      // Relocated Ping-pong table solid center (Top-Right Wing `938..1046, 282..342` — players stand cleanly on left/right sides!)
+      solids.add(const Rect.fromLTWH(938, 282, 108, 60));
       // Top & bottom spectator bench bodies (64x48)
       solids.add(const Rect.fromLTWH(224, 106, 64, 34));
       solids.add(const Rect.fromLTWH(448, 106, 64, 34));
-      solids.add(const Rect.fromLTWH(880, 106, 64, 34));
+      solids.add(const Rect.fromLTWH(960, 106, 64, 34));
       solids.add(const Rect.fromLTWH(224, 868, 64, 34));
       solids.add(const Rect.fromLTWH(448, 868, 64, 34));
       solids.add(const Rect.fromLTWH(880, 868, 64, 34));

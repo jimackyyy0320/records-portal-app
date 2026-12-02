@@ -413,8 +413,8 @@ class SchoolLobbyAtmospherePainter {
         ..strokeWidth = 2.8,
     );
 
-    // 3. TABLE TENNIS COURT (Center-Right `768, 360, 364, 272`) — crisp Olympic court mat + 3D pixel Ping-Pong Table!
-    const ttFloor = Rect.fromLTWH(768, 360, 364, 272);
+    // 3. TABLE TENNIS COURT (Relocated cleanly to Top-Right Wing `800, 184, 384, 256` — 100% clear of pathways!)
+    const ttFloor = Rect.fromLTWH(800, 184, 384, 256);
     canvas.drawRRect(
       RRect.fromRectAndRadius(ttFloor, const Radius.circular(8)),
       Paint()
@@ -437,34 +437,34 @@ class SchoolLobbyAtmospherePainter {
         ..strokeWidth = 2.0,
     );
 
-    // 3/4-Perspective Pixel-Art Tournament Ping-Pong Table (`896..1004, 464..528`)
-    const tableRect = Rect.fromLTWH(896, 464, 108, 64);
+    // 3/4-Perspective Pixel-Art Tournament Ping-Pong Table (`938..1046, 280..344`)
+    const tableRect = Rect.fromLTWH(938, 280, 108, 64);
     final pxFill = Paint()..isAntiAlias = false;
     // Soft grounded table shadow
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(894, 480, 112, 62),
+        const Rect.fromLTWH(936, 296, 112, 62),
         const Radius.circular(6),
       ),
       Paint()..color = Colors.black.withValues(alpha: 0.36),
     );
     // Steel folding legs, center wheel chassis & crossbar
     pxFill.color = const Color(0xFF0F172A);
-    canvas.drawRect(const Rect.fromLTWH(904, 526, 6, 14), pxFill);
-    canvas.drawRect(const Rect.fromLTWH(990, 526, 6, 14), pxFill);
-    canvas.drawRect(const Rect.fromLTWH(944, 526, 12, 12), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(946, 342, 6, 14), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(1032, 342, 6, 14), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(986, 342, 12, 12), pxFill);
     pxFill.color = const Color(0xFF475569);
-    canvas.drawRect(const Rect.fromLTWH(910, 532, 80, 3), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(952, 348, 80, 3), pxFill);
     // Thick dark-navy tabletop side apron (3D table depth!)
     pxFill.color = const Color(0xFF0F172A);
-    canvas.drawRect(const Rect.fromLTWH(896, 524, 108, 7), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(938, 340, 108, 7), pxFill);
     pxFill.color = const Color(0xFF1E3A8A);
-    canvas.drawRect(const Rect.fromLTWH(897, 524, 106, 4), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(939, 340, 106, 4), pxFill);
     // Crisp Royal-Blue matte tournament tabletop surface + subtle top-left directional sheen
     pxFill.color = const Color(0xFF1D4ED8);
     canvas.drawRect(tableRect, pxFill);
     pxFill.color = const Color(0xFF2563EB);
-    canvas.drawRect(const Rect.fromLTWH(898, 466, 104, 24), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(940, 282, 104, 24), pxFill);
     // Crisp white perimeter court lines & center doubles line
     canvas.drawRect(
       tableRect.deflate(3),
@@ -475,8 +475,8 @@ class SchoolLobbyAtmospherePainter {
         ..isAntiAlias = false,
     );
     canvas.drawLine(
-      const Offset(899, 496),
-      const Offset(1001, 496),
+      const Offset(941, 312),
+      const Offset(1043, 312),
       Paint()
         ..color = Colors.white.withValues(alpha: 0.78)
         ..strokeWidth = 1.4
@@ -484,22 +484,22 @@ class SchoolLobbyAtmospherePainter {
     );
     // Elevated 3D Ping-Pong Mesh Net + Steel Clamps (posts slightly overhanging top & bottom)
     pxFill.color = const Color(0xFF0F172A);
-    canvas.drawRect(const Rect.fromLTWH(947, 456, 6, 6), pxFill);
-    canvas.drawRect(const Rect.fromLTWH(947, 528, 6, 6), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(989, 272, 6, 6), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(989, 344, 6, 6), pxFill);
     pxFill.color = const Color(0xFF1E293B).withValues(alpha: 0.72);
-    canvas.drawRect(const Rect.fromLTWH(948, 460, 4, 70), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(990, 276, 4, 70), pxFill);
     // Crisp white top net tape + horizontal mesh rungs
     pxFill.color = const Color(0xFFF8FAFC);
-    canvas.drawRect(const Rect.fromLTWH(949, 458, 2, 74), pxFill);
+    canvas.drawRect(const Rect.fromLTWH(991, 274, 2, 74), pxFill);
     pxFill.color = const Color(0xFFCBD5E1).withValues(alpha: 0.75);
-    for (var ny = 464.0; ny <= 526.0; ny += 6.0) {
-      canvas.drawRect(Rect.fromLTWH(947, ny, 6, 1.2), pxFill);
+    for (var ny = 280.0; ny <= 342.0; ny += 6.0) {
+      canvas.drawRect(Rect.fromLTWH(989, ny, 6, 1.2), pxFill);
     }
 
     // Subtle inlaid hardwood court crests (non-intrusive architectural floor paint!)
     _paintCourtInlayTitle(canvas, 'SEPAK TAKRAW • 3v3', const Offset(400, 180));
     _paintCourtInlayTitle(canvas, 'BADMINTON • 1v1 / 2v2', const Offset(400, 544));
-    _paintCourtInlayTitle(canvas, 'TABLE TENNIS • 1v1', const Offset(950, 346));
+    _paintCourtInlayTitle(canvas, 'TABLE TENNIS • 1v1', const Offset(992, 172));
   }
 
   static void _paintCourtInlayTitle(Canvas canvas, String text, Offset center) {

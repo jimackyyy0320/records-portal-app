@@ -317,6 +317,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
   final double waveBubbleProgress; // 0..1 when waving
   final Offset cameraCenter;
   final double cameraZoom;
+  final double cameraRotationRad;
   final List<Offset> activePath;
   final Offset? tapPulseTarget;
   final double tapPulseProgress; // 0..1
@@ -356,6 +357,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     required this.waveBubbleProgress,
     required this.cameraCenter,
     required this.cameraZoom,
+    this.cameraRotationRad = 0.0,
     required this.activePath,
     required this.tapPulseTarget,
     required this.tapPulseProgress,
@@ -494,6 +496,9 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     canvas.save();
     canvas.translate(size.width / 2 + shakeDx, size.height / 2 + shakeDy);
     canvas.scale(cameraZoom);
+    if (cameraRotationRad.abs() > 0.001) {
+      canvas.rotate(cameraRotationRad);
+    }
     canvas.translate(-cameraCenter.dx, -cameraCenter.dy);
 
     // 2. Render Room Floor & 3/4 Perspective Walls + Doors
@@ -506,6 +511,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         matches: activeSportsMatches,
         localUserId: LobbyPresenceService.instance.selfUserId,
         timeSec: _effectiveTimeSec,
+        cameraRotationRad: cameraRotationRad,
       );
     }
 
@@ -674,15 +680,21 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     // so we NEVER draw duplicate avatars overlapping on/near the court!
     final activeCourtUserIds = <String>{};
     if (activeSportsMatches.isNotEmpty) {
+      final rotSin = math.sin(cameraRotationRad);
+      final rotCos = math.cos(cameraRotationRad);
       for (final m in activeSportsMatches.values) {
         for (final slot in m.players) {
           if (!slot.isOccupied) continue;
           if (!slot.isBot) activeCourtUserIds.add(slot.userId);
           final slotRef = slot;
           final sportRef = m.sport;
+          // Screen-space depth sort so bottom players ALWAYS render cleanly in front of top players in Vertical View!
+          final slotDepth = cameraRotationRad.abs() > 0.01
+              ? (slotRef.pos.dx * rotSin + slotRef.pos.dy * rotCos)
+              : slotRef.pos.dy;
           drawables.add(
             _YSortedDrawable(
-              sortY: slotRef.pos.dy,
+              sortY: slotDepth,
               draw: (c) => _drawSportsMatchSlotAvatar(
                 c,
                 slot: slotRef,
@@ -792,6 +804,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         canvas,
         matches: activeSportsMatches,
         timeSec: _effectiveTimeSec,
+        cameraRotationRad: cameraRotationRad,
       );
     }
 
@@ -2674,28 +2687,47 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
           : playerSheet;
     }
 
+    final isVerticalView = cameraRotationRad.abs() > 0.01;
+    // In Vertical Match View, counter-rotate around each avatar's foot anchor so characters
+    // stand 100% upright facing the net (Bottom team UP, Top team DOWN) with crisp upright nameplates!
+    canvas.save();
+    canvas.translate(slot.pos.dx, slot.pos.dy);
+    if (isVerticalView) {
+      canvas.rotate(-cameraRotationRad);
+    }
+
     final jumpY = -slot.jumpZ;
     final shadowScale = (1.0 - slot.jumpZ / 55.0).clamp(0.55, 1.0);
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(slot.pos.dx, slot.pos.dy + 4),
+        center: const Offset(0, 4),
         width: 24 * shadowScale,
         height: 9 * shadowScale,
       ),
       Paint()..color = Colors.black.withValues(alpha: 0.34 * shadowScale),
     );
 
+    final isBottomPlayerInVertical =
+        (slot.team == 0 && cameraRotationRad < 0) ||
+            (slot.team == 1 && cameraRotationRad > 0);
+    final effectiveFacing = isVerticalView
+        ? (isBottomPlayerInVertical ? AvatarFacing.up : AvatarFacing.down)
+        : slot.facing;
+    final dir = isVerticalView
+        ? (isBottomPlayerInVertical ? 1.0 : -1.0)
+        : (slot.team == 0 ? 1.0 : -1.0);
+
     if (sheet != null) {
       final stepFrame =
           slot.isWalking ? (tSec * 9.0).floor() % kCharFramesPerDirection : 0;
       final frameIdx = computeCharacterFrameIndex(
-        facing: slot.facing,
+        facing: effectiveFacing,
         isWalking: slot.isWalking,
         stepFrame: stepFrame,
       );
       final fx = frameIdx * kCharFrameWidth;
       final src = Rect.fromLTWH(fx, 0, kCharFrameWidth, kCharFrameHeight);
-      final drawPos = Offset(slot.pos.dx, slot.pos.dy + jumpY);
+      final drawPos = Offset(0, jumpY);
       final dst = Rect.fromLTWH(
         drawPos.dx - kCharFrameWidth / 2,
         drawPos.dy - kCharFrameHeight + 8,
@@ -2703,46 +2735,63 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
         kCharFrameHeight,
       );
 
-      // Bug P3 fix (PixelFX Act Rule — "A hit needs a body behind it!"):
+      // PixelFX Act Rule ("A hit needs a body behind it!"):
       // 1) Wind-up (`swing > 0.78`): body coils BACKWARD opposite the shot
       // 2) Release / Contact (`0.35..0.78`): explosive forward step-in lunge + acrobatic Sepak Roll-Spike tilt
       // 3) Recovery (`0..0.35`): smooth ease back into ready athletic stance!
-      final dir = slot.team == 0 ? 1.0 : -1.0;
       double lean = 0.0;
       double lungeX = 0.0;
+      double lungeY = 0.0;
       if (slot.swingTimer > 0.78) {
         final u = (1.0 - slot.swingTimer) / 0.22;
         lean = -dir * (slot.swingIsPower ? 0.24 : 0.15) * u;
-        lungeX = -dir * 3.0 * u;
+        if (isVerticalView) {
+          lungeY = (isBottomPlayerInVertical ? 3.5 : -3.5) * u;
+        } else {
+          lungeX = -dir * 3.0 * u;
+        }
       } else if (slot.swingTimer > 0.35) {
         final u = (0.78 - slot.swingTimer) / 0.43;
         final punch = 1.0 - (1.0 - u) * (1.0 - u);
         if (sport == PlayerSportActivity.sepakTakraw &&
             slot.swingIsPower &&
             slot.jumpZ > 4.0) {
-          // Authentic mid-air Sepak Takraw Sunback / Roll-Spike bicycle-kick tilt!
           lean = -dir * 0.68 * (1.0 - (u - 0.5).abs() * 1.4).clamp(0.0, 1.0);
-          lungeX = dir * 5.0 * punch;
+          if (isVerticalView) {
+            lungeY = (isBottomPlayerInVertical ? -6.0 : 6.0) * punch;
+          } else {
+            lungeX = dir * 5.0 * punch;
+          }
         } else {
           lean = dir * (slot.swingIsPower ? 0.26 : 0.16) * punch;
-          lungeX = dir * (slot.swingIsPower ? 6.5 : 4.0) * punch;
+          if (isVerticalView) {
+            lungeY = (isBottomPlayerInVertical ? -6.5 : 6.5) *
+                (slot.swingIsPower ? 1.1 : 0.7) *
+                punch;
+          } else {
+            lungeX = dir * (slot.swingIsPower ? 6.5 : 4.0) * punch;
+          }
         }
       } else if (slot.swingTimer > 0.0) {
         final u = slot.swingTimer / 0.35;
         lean = dir * (slot.swingIsPower ? 0.20 : 0.12) * u;
-        lungeX = dir * (slot.swingIsPower ? 4.5 : 2.5) * u;
+        if (isVerticalView) {
+          lungeY = (isBottomPlayerInVertical ? -4.0 : 4.0) * u;
+        } else {
+          lungeX = dir * (slot.swingIsPower ? 4.5 : 2.5) * u;
+        }
       }
 
       final sqY = slot.squashY;
       final sqX = 1.0 / math.sqrt(sqY.clamp(0.8, 1.25));
 
       canvas.save();
-      canvas.translate(drawPos.dx + lungeX, drawPos.dy + 4);
+      canvas.translate(drawPos.dx + lungeX, drawPos.dy + 4 + lungeY);
       canvas.rotate(lean);
       canvas.scale(sqX, sqY);
       canvas.translate(-drawPos.dx, -(drawPos.dy + 4));
       canvas.drawImageRect(sheet, src, dst, pixelPaint);
-      // 1-2 frame PixelFX white-gold contact hero rim during Power Smash/Spike release!
+      // 1-2 frame PixelFX white-gold contact hero rim during Power/Special release!
       if (slot.swingIsPower &&
           slot.swingTimer <= 0.80 &&
           slot.swingTimer >= 0.66) {
@@ -2760,22 +2809,26 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // Crisp racket / paddle / bicycle-kick equipment & speed ribbon
+    // Crisp PixelFX shop-equipped racket / paddle / glowing sipa boots & swing slash!
     LobbySportsCanvasPainter.paintCourtPlayerEquipment(
       canvas,
       slot: slot,
       sport: sport,
       timeSec: tSec,
+      anchorOverride: Offset(0, jumpY),
+      dirOverride: dir,
     );
 
-    // Compact team-colored nameplate (role label for 2v2/3v3 clarity!)
+    // Compact team-colored nameplate (always upright inside counter-rotated frame!)
     _drawFloatingNameplate(
       canvas,
-      anchor: Offset(slot.pos.dx, slot.pos.dy + jumpY - 54),
+      anchor: Offset(0, jumpY - 54),
       name: slot.nickname,
       roleTag: slot.roleLabel,
       isGoldTag: slot.team == 1,
+      alreadyUpright: true,
     );
+    canvas.restore();
   }
 
   void _drawPlayer(Canvas canvas, Paint pixelPaint) {
@@ -3155,6 +3208,7 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
     required String roleTag,
     required bool isGoldTag,
     String? badgeIcon,
+    bool alreadyUpright = false,
   }) {
     final cleanName =
         name.length > 18 ? '${name.substring(0, 16)}…' : name;
@@ -3192,9 +3246,17 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
 
+    final needCounterRot = !alreadyUpright && cameraRotationRad.abs() > 0.01;
+    if (needCounterRot) {
+      canvas.save();
+      canvas.translate(anchor.dx, anchor.dy);
+      canvas.rotate(-cameraRotationRad);
+    }
+    final drawCenter = needCounterRot ? Offset.zero : anchor;
+
     final plateRect = RRect.fromRectAndRadius(
       Rect.fromCenter(
-        center: anchor,
+        center: drawCenter,
         width: tp.width + 14,
         height: tp.height + 6,
       ),
@@ -3217,8 +3279,11 @@ class SchoolLobbyCanvasPainter extends CustomPainter {
 
     tp.paint(
       canvas,
-      Offset(anchor.dx - tp.width / 2, anchor.dy - tp.height / 2),
+      Offset(drawCenter.dx - tp.width / 2, drawCenter.dy - tp.height / 2),
     );
+    if (needCounterRot) {
+      canvas.restore();
+    }
   }
 
   @override

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'lobby_audio_service.dart';
 import 'lobby_data_service.dart';
 import 'lobby_presence_service.dart';
+import 'lobby_sports_gear.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
 import 'spritecast_engine.dart';
@@ -136,6 +137,7 @@ class ShopCosmeticItem {
   });
 
   bool get isTableDecor => category.startsWith('table_');
+  bool get isSportsGear => category.startsWith('sport_');
 }
 
 /// Manages starter cosmetics, Table Space materials, XP shop catalog pricing, unlock checks, and purchases.
@@ -163,6 +165,10 @@ class LobbyShopService {
     'table_light:none',
     'table_frame:none',
     'table_prop:none',
+    // Starter PixelFX Sports Equipment:
+    'sport_badminton:badm_classic',
+    'sport_table_tennis:tt_classic',
+    'sport_sepak_takraw:sepak_classic',
   };
 
   /// Catalog of purchasable Classroom Table Space materials & decorations.
@@ -348,6 +354,14 @@ class LobbyShopService {
         }
       }
     }
+    if (category.startsWith('sport_')) {
+      for (final gear in kSportsGearCatalog) {
+        if (gear.category == category && gear.id == partId) {
+          return gear.xpCost;
+        }
+      }
+      return 80;
+    }
     switch (category) {
       case 'face':
         return 45;
@@ -461,8 +475,46 @@ class LobbyShopService {
     );
   }
 
-  /// Returns all shop items for a given category (`outfit`, `hair`, `glasses`, `hat`, `bag`, `gloves`, `face`, `preset`, or `table_*`).
+  /// Ensures a [LobbySportsGearConfig] only equips unlocked sports equipment.
+  LobbySportsGearConfig sanitizeSportsGearForUnlocked(
+    LobbySportsGearConfig gear, {
+    bool isFaculty = false,
+  }) {
+    if (isFaculty) return gear;
+    return LobbySportsGearConfig(
+      badmintonGearId: isCosmeticUnlocked(
+              'sport_badminton', gear.badmintonGearId,
+              isFaculty: isFaculty)
+          ? gear.badmintonGearId
+          : 'badm_classic',
+      tableTennisGearId: isCosmeticUnlocked(
+              'sport_table_tennis', gear.tableTennisGearId,
+              isFaculty: isFaculty)
+          ? gear.tableTennisGearId
+          : 'tt_classic',
+      sepakGearId: isCosmeticUnlocked(
+              'sport_sepak_takraw', gear.sepakGearId,
+              isFaculty: isFaculty)
+          ? gear.sepakGearId
+          : 'sepak_classic',
+    );
+  }
+
+  /// Returns all shop items for a given category (`outfit`, `hair`, `glasses`, `hat`, `bag`, `gloves`, `face`, `preset`, `table_*`, or `sport_*`).
   List<ShopCosmeticItem> itemsForCategory(String category) {
+    if (category.startsWith('sport_')) {
+      return sportsGearForCategory(category).map((g) {
+        return ShopCosmeticItem(
+          itemKey: g.itemKey,
+          category: g.category,
+          partId: g.id,
+          label: g.name,
+          hexColor: g.hexColor,
+          xpCost: g.xpCost,
+          isStarter: g.isStarter,
+        );
+      }).toList();
+    }
     if (kTableDecorCatalog.containsKey(category)) {
       return kTableDecorCatalog[category]!.map((m) {
         final id = m['id']!.toString();
@@ -558,6 +610,23 @@ class LobbyShopService {
         return baseDecor;
     }
   }
+
+  /// Applies a PixelFX sports gear [item] onto [baseGear] for live preview or equipping.
+  LobbySportsGearConfig applyItemToSportsGear(
+    LobbySportsGearConfig baseGear,
+    ShopCosmeticItem item,
+  ) {
+    switch (item.category) {
+      case 'sport_badminton':
+        return baseGear.copyWith(badmintonGearId: item.partId);
+      case 'sport_table_tennis':
+        return baseGear.copyWith(tableTennisGearId: item.partId);
+      case 'sport_sepak_takraw':
+        return baseGear.copyWith(sepakGearId: item.partId);
+      default:
+        return baseGear;
+    }
+  }
 }
 
 /// Opens the RPG **🛍️ MIS-SHS Campus Shop (Wardrobe & Classroom Table Decor)** Modal
@@ -609,6 +678,8 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
   late LobbyAvatarLook _previewLook;
   late LobbyTableDecorConfig _equippedTableDecor;
   late LobbyTableDecorConfig _previewTableDecor;
+  late LobbySportsGearConfig _equippedSportsGear;
+  late LobbySportsGearConfig _previewSportsGear;
   late String _selectedCategory;
   AvatarFacing _previewFacing = AvatarFacing.down;
   bool _nightDeskPreview = false;
@@ -623,6 +694,12 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
     {'key': 'table_prop', 'label': 'Props'},
   ];
 
+  static const List<Map<String, String>> _sportsCategories = [
+    {'key': 'sport_badminton', 'label': '🏸 Badminton Rackets'},
+    {'key': 'sport_table_tennis', 'label': '🏓 Table Tennis Paddles'},
+    {'key': 'sport_sepak_takraw', 'label': '⚽ Sepak Takraw Boots'},
+  ];
+
   static const List<Map<String, String>> _wardrobeCategories = [
     {'key': 'outfit', 'label': 'Outfits (75 XP)'},
     {'key': 'hair', 'label': 'Hair (50 XP)'},
@@ -635,6 +712,7 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
   ];
 
   bool get _isDeskMode => _selectedCategory.startsWith('table_');
+  bool get _isSportsMode => _selectedCategory.startsWith('sport_');
 
   @override
   void initState() {
@@ -643,9 +721,11 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
     _previewLook = widget.initialLook;
     _equippedTableDecor = LobbyDataService.instance.progress.tableDecor;
     _previewTableDecor = _equippedTableDecor;
+    _equippedSportsGear = LobbyDataService.instance.progress.sportsGear;
+    _previewSportsGear = _equippedSportsGear;
     _selectedCategory = widget.initialCategory;
     _studioTimer = Timer.periodic(const Duration(milliseconds: 140), (_) {
-      if (mounted && _isDeskMode) {
+      if (mounted && (_isDeskMode || _isSportsMode)) {
         setState(() => _studioAnimTick++);
       }
     });
@@ -664,6 +744,18 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
   }
 
   bool _isItemEquipped(ShopCosmeticItem item) {
+    if (item.isSportsGear) {
+      switch (item.category) {
+        case 'sport_badminton':
+          return _equippedSportsGear.badmintonGearId == item.partId;
+        case 'sport_table_tennis':
+          return _equippedSportsGear.tableTennisGearId == item.partId;
+        case 'sport_sepak_takraw':
+          return _equippedSportsGear.sepakGearId == item.partId;
+        default:
+          return false;
+      }
+    }
     if (item.isTableDecor) {
       switch (item.category) {
         case 'table_chair':
@@ -715,7 +807,15 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
     if (unlocked) {
       HapticFeedback.selectionClick();
       LobbyAudioService.instance.playSitOrRest();
-      if (item.isTableDecor) {
+      if (item.isSportsGear) {
+        final nextGear =
+            shop.applyItemToSportsGear(_equippedSportsGear, item);
+        setState(() {
+          _equippedSportsGear = nextGear;
+          _previewSportsGear = nextGear;
+        });
+        await LobbyDataService.instance.updateSportsGear(nextGear);
+      } else if (item.isTableDecor) {
         final nextDecor =
             shop.applyItemToTableDecor(_equippedTableDecor, item);
         setState(() {
@@ -769,7 +869,15 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
     if (ok) {
       HapticFeedback.heavyImpact();
       LobbyAudioService.instance.playShopPurchase();
-      if (item.isTableDecor) {
+      if (item.isSportsGear) {
+        final nextGear =
+            shop.applyItemToSportsGear(_equippedSportsGear, item);
+        setState(() {
+          _equippedSportsGear = nextGear;
+          _previewSportsGear = nextGear;
+        });
+        await LobbyDataService.instance.updateSportsGear(nextGear);
+      } else if (item.isTableDecor) {
         final nextDecor =
             shop.applyItemToTableDecor(_equippedTableDecor, item);
         setState(() {
@@ -838,7 +946,24 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
           ),
           child: Row(
             children: [
-              if (_isDeskMode)
+              if (_isSportsMode)
+                PixelFxSportsGearThumbnail(
+                  spec: findSportsGearSpec(
+                    _selectedCategory == 'sport_badminton'
+                        ? _previewSportsGear.badmintonGearId
+                        : (_selectedCategory == 'sport_table_tennis'
+                            ? _previewSportsGear.tableTennisGearId
+                            : _previewSportsGear.sepakGearId),
+                    _selectedCategory == 'sport_badminton'
+                        ? PlayerSportActivity.badminton
+                        : (_selectedCategory == 'sport_table_tennis'
+                            ? PlayerSportActivity.tableTennis
+                            : PlayerSportActivity.sepakTakraw),
+                  ),
+                  size: 86,
+                  animTick: _studioAnimTick,
+                )
+              else if (_isDeskMode)
                 SpriteCastDeskStudioPreview(
                   decor: _previewTableDecor,
                   ownerLabel: ownerPlate,
@@ -1079,7 +1204,9 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final items = LobbyShopService.instance.itemsForCategory(_selectedCategory);
-    final activeCategories = _isDeskMode ? _deskCategories : _wardrobeCategories;
+    final activeCategories = _isSportsMode
+        ? _sportsCategories
+        : (_isDeskMode ? _deskCategories : _wardrobeCategories);
 
     return AnimatedBuilder(
       animation: LobbyDataService.instance,
@@ -1136,16 +1263,16 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'XP MARKET • DESK STUDIO & WARDROBE',
+                            'XP MARKET • DESK, WARDROBE & SPORTS GEAR',
                             style: GoogleFonts.outfit(
                               color: Colors.white,
-                              fontSize: 15,
+                              fontSize: 14.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.3,
                             ),
                           ),
                           Text(
-                            'Design your own SpriteCast pixel desk or unlock outfits with earned XP!',
+                            'Design your pixel desk, unlock outfits, or buy PixelFX sports gear!',
                             style: GoogleFonts.inter(
                               color: Colors.white70,
                               fontSize: 11,
@@ -1166,7 +1293,7 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
                 ),
               ),
 
-              // 2-Mode Switch: Desk Studio vs Avatar Wardrobe
+              // 3-Mode Switch: Desk Studio vs Avatar Wardrobe vs PixelFX Sports Gear
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
                 child: Row(
@@ -1194,21 +1321,21 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            '🎨 Personal Desk Studio',
+                            '🎨 Desk',
                             style: GoogleFonts.outfit(
                               color: _isDeskMode ? Colors.black : Colors.white70,
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: InkWell(
                         onTap: () {
-                          if (_isDeskMode) {
+                          if (_isDeskMode || _isSportsMode) {
                             setState(() => _selectedCategory = 'outfit');
                           }
                         },
@@ -1216,23 +1343,61 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           decoration: BoxDecoration(
-                            color: !_isDeskMode
+                            color: (!_isDeskMode && !_isSportsMode)
                                 ? const Color(0xFF38BDF8)
                                 : const Color(0xFF1E293B),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: !_isDeskMode
+                              color: (!_isDeskMode && !_isSportsMode)
                                   ? const Color(0xFF7DD3FC)
                                   : Colors.white12,
                             ),
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            '👕 Avatar Wardrobe',
+                            '👕 Wardrobe',
+                            style: GoogleFonts.outfit(
+                              color: (!_isDeskMode && !_isSportsMode)
+                                  ? Colors.black
+                                  : Colors.white70,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: InkWell(
+                        key: const ValueKey('shop_sports_gear_tab'),
+                        onTap: () {
+                          if (!_isSportsMode) {
+                            setState(
+                                () => _selectedCategory = 'sport_badminton');
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _isSportsMode
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF1E293B),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _isSportsMode
+                                  ? const Color(0xFF6EE7B7)
+                                  : Colors.white12,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '🏸 Sports Gear',
                             style: GoogleFonts.outfit(
                               color:
-                                  !_isDeskMode ? Colors.black : Colors.white70,
-                              fontSize: 12.5,
+                                  _isSportsMode ? Colors.black : Colors.white70,
+                              fontSize: 12,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -1274,9 +1439,11 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
                               onSelected: (_) => setState(
                                 () => _selectedCategory = cat['key']!,
                               ),
-                              selectedColor: _isDeskMode
-                                  ? const Color(0xFFFACC15)
-                                  : const Color(0xFF38BDF8),
+                              selectedColor: _isSportsMode
+                                  ? const Color(0xFF10B981)
+                                  : (_isDeskMode
+                                      ? const Color(0xFFFACC15)
+                                      : const Color(0xFF38BDF8)),
                               backgroundColor: const Color(0xFF1E293B),
                               labelStyle: GoogleFonts.inter(
                                 color:
@@ -1315,7 +1482,12 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
                               onTap: () {
                                 HapticFeedback.selectionClick();
                                 setState(() {
-                                  if (item.isTableDecor) {
+                                  if (item.isSportsGear) {
+                                    _previewSportsGear = LobbyShopService
+                                        .instance
+                                        .applyItemToSportsGear(
+                                            _previewSportsGear, item);
+                                  } else if (item.isTableDecor) {
                                     _previewTableDecor = LobbyShopService
                                         .instance
                                         .applyItemToTableDecor(
@@ -1352,7 +1524,24 @@ class _CampusShopModalSheetState extends State<_CampusShopModalSheet> {
                                   children: [
                                     Row(
                                       children: [
-                                        if (item.isTableDecor)
+                                        if (item.isSportsGear)
+                                          PixelFxSportsGearThumbnail(
+                                            spec: findSportsGearSpec(
+                                              item.partId,
+                                              item.category == 'sport_badminton'
+                                                  ? PlayerSportActivity
+                                                      .badminton
+                                                  : (item.category ==
+                                                          'sport_table_tennis'
+                                                      ? PlayerSportActivity
+                                                          .tableTennis
+                                                      : PlayerSportActivity
+                                                          .sepakTakraw),
+                                            ),
+                                            size: 46,
+                                            animTick: _studioAnimTick,
+                                          )
+                                        else if (item.isTableDecor)
                                           SpriteCastDeskItemThumbnail(
                                             category: item.category,
                                             partId: item.partId,

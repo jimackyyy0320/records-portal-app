@@ -4,6 +4,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'lobby_audio_service.dart';
+import 'lobby_data_service.dart';
+import 'lobby_sports_gear.dart';
+import 'lobby_sports_lan_service.dart';
 import 'pixelfx_engine.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
@@ -98,6 +101,56 @@ enum SportsMatchPhase {
   }
 }
 
+/// Unity + PixelFX tactical shot & skill tiers for each casual court sport.
+enum SportsSkillType {
+  normal,
+  power,
+  special;
+
+  int get code => index;
+
+  static SportsSkillType fromCode(int code) {
+    if (code == 1) return SportsSkillType.power;
+    if (code == 2) return SportsSkillType.special;
+    return SportsSkillType.normal;
+  }
+}
+
+/// Sport-specific UI label & emoji metadata for the Unity/PixelFX Skill Buttons.
+({String normalLabel, String powerLabel, String specialLabel, String specialEmoji})
+    sportsSkillLabelsFor(PlayerSportActivity sport) {
+  switch (sport) {
+    case PlayerSportActivity.badminton:
+      return (
+        normalLabel: 'CLEAR',
+        powerLabel: 'SMASH',
+        specialLabel: 'NET DROP',
+        specialEmoji: '🍃',
+      );
+    case PlayerSportActivity.tableTennis:
+      return (
+        normalLabel: 'DRIVE',
+        powerLabel: 'TOPSPIN',
+        specialLabel: 'CURVE SPIN',
+        specialEmoji: '🌀',
+      );
+    case PlayerSportActivity.sepakTakraw:
+      return (
+        normalLabel: 'SIPA / SET',
+        powerLabel: 'ROLL SPIKE',
+        specialLabel: 'DIVE SAVE',
+        specialEmoji: '🛡️',
+      );
+    case PlayerSportActivity.none:
+      return (
+        normalLabel: 'HIT',
+        powerLabel: 'POWER',
+        specialLabel: 'SKILL',
+        specialEmoji: '✨',
+      );
+  }
+}
+
 /// Returns the canonical playable court rectangle for [sport].
 Rect sportsCourtBoundsFor(PlayerSportActivity sport) {
   switch (sport) {
@@ -106,7 +159,7 @@ Rect sportsCourtBoundsFor(PlayerSportActivity sport) {
     case PlayerSportActivity.badminton:
       return const Rect.fromLTWH(168, 556, 464, 252);
     case PlayerSportActivity.tableTennis:
-      return const Rect.fromLTWH(768, 360, 364, 272);
+      return const Rect.fromLTWH(800, 184, 384, 256);
     case PlayerSportActivity.none:
       return const Rect.fromLTWH(168, 192, 464, 244);
   }
@@ -123,10 +176,10 @@ Rect sportsTeamHalfBounds(PlayerSportActivity sport, int team) {
   final court = sportsCourtBoundsFor(sport);
   final netX = court.center.dx;
   if (sport == PlayerSportActivity.tableTennis) {
-    // Players move behind the left or right end of the ping-pong table (`896..1004, 464..528`)
+    // Players move behind the left or right end of the relocated ping-pong table (`938..1046, 280..344`)
     return team == 0
-        ? const Rect.fromLTWH(788, 412, 86, 168)
-        : const Rect.fromLTWH(1026, 412, 86, 168);
+        ? const Rect.fromLTWH(820, 224, 96, 176)
+        : const Rect.fromLTWH(1068, 224, 96, 176);
   }
   const padX = 24.0;
   const padY = 26.0;
@@ -159,8 +212,8 @@ Offset sportsSlotHomePosition({
 
   if (mode == SportsMatchMode.tableTennis1v1) {
     return Offset(
-      isLeft ? 856.0 : 1044.0,
-      496.0,
+      isLeft ? 884.0 : 1100.0,
+      312.0,
     );
   }
   if (mode == SportsMatchMode.badminton1v1) {
@@ -225,15 +278,25 @@ class SportsPlayerSlot {
   String nickname;
   bool isBot;
   LobbyAvatarLook look;
+  String gearId; // Equipped PixelFX Sports Racket / Paddle / Sipa Boots!
   Offset pos;
   final Offset homePos;
   AvatarFacing facing;
   bool isWalking;
   double swingTimer; // 1.0 -> 0.0 during racket/paddle/kick animation
   bool swingIsPower;
+  SportsSkillType swingSkill;
   double swingBufferTimer; // 0.14s Unity input buffer for forgiving casual timing!
   bool swingBufferIsPower;
+  SportsSkillType swingBufferSkill;
+  Offset swingBufferAim;
   double swingCooldown; // Prevents mid-air spam
+  double powerCooldown; // Short tactical cooldown on Power Smash/Spike/Topspin
+  double specialCooldown; // Cooldown on Sport-Unique Special Skill
+  double dashCooldown; // Cooldown on Quick-Step Dash
+  double dashTimer; // Active 0.16s quick-step slide timer
+  Offset dashVel;
+  double skillCharge; // 0.0..1.0 rally momentum gauge
   double jumpZ; // vertical elevation during jump smash / bicycle kick
   double jumpVz;
   double squashY; // 1.0 neutral, <1 anticipate, >1 jump stretch
@@ -247,15 +310,25 @@ class SportsPlayerSlot {
     required this.nickname,
     required this.isBot,
     required this.look,
+    this.gearId = '',
     required this.pos,
     required this.homePos,
     required this.facing,
     this.isWalking = false,
     this.swingTimer = 0.0,
     this.swingIsPower = false,
+    this.swingSkill = SportsSkillType.normal,
     this.swingBufferTimer = 0.0,
     this.swingBufferIsPower = false,
+    this.swingBufferSkill = SportsSkillType.normal,
+    this.swingBufferAim = Offset.zero,
     this.swingCooldown = 0.0,
+    this.powerCooldown = 0.0,
+    this.specialCooldown = 0.0,
+    this.dashCooldown = 0.0,
+    this.dashTimer = 0.0,
+    this.dashVel = Offset.zero,
+    this.skillCharge = 0.45,
     this.jumpZ = 0.0,
     this.jumpVz = 0.0,
     this.squashY = 1.0,
@@ -271,11 +344,13 @@ class SportsPlayerSlot {
         'n': nickname,
         'b': isBot ? 1 : 0,
         'l': look.toLookString(),
+        if (gearId.isNotEmpty) 'g': gearId,
         'x': pos.dx.round(),
         'y': pos.dy.round(),
         'w': isWalking ? 1 : 0,
         's': (swingTimer * 100).round(),
         'p': swingIsPower ? 1 : 0,
+        'sk': swingSkill.code,
         'j': jumpZ.round(),
       };
 }
@@ -303,10 +378,12 @@ class SportsMatchInvite {
   bool isExpired(int nowMs) => nowMs - createdAtMs > 25000;
 }
 
-/// PixelFX archetype for sports impact, dust, bounce, and celebration bursts.
+/// PixelFX archetype for sports impact, dust, dash, special skill, bounce, and celebration bursts.
 enum SportsVfxKind {
   hit,
   powerHit,
+  specialHit,
+  dashTrail,
   setPass,
   tableBounce,
   jumpDust,
@@ -326,6 +403,7 @@ class SportsImpactVfx {
   final bool isPower;
   final String label;
   final SportsVfxKind kind;
+  final List<Color>? customRamp;
   final int seed;
   final double dirX; // +1.0 rightward, -1.0 leftward, 0.0 radial
   double age = 0.0;
@@ -337,6 +415,7 @@ class SportsImpactVfx {
     this.isPower = false,
     this.label = '',
     SportsVfxKind? kind,
+    this.customRamp,
     int? seed,
     this.dirX = 0.0,
     this.maxAge = 0.55,
@@ -353,6 +432,7 @@ class SportsCourtMatchState {
   final SportsMatchMode mode;
   final String hostUserId;
   final String hostNickname;
+  SportsConnectionMode connectionMode;
   SportsMatchPhase phase;
   int updatedAtMs;
 
@@ -370,10 +450,14 @@ class SportsCourtMatchState {
   Offset ballVel;
   double ballZ;
   double ballVz;
+  double ballCurveAy; // Lateral Magnus spin acceleration (Table Tennis Curve Spin!)
   Offset ballTargetPos;
   bool ballBouncedOnTable;
   bool ballIsPowerShot;
+  bool ballIsSpecialShot;
+  List<Color>? ballVfxRamp;
   final List<Offset> ballTrail = <Offset>[];
+  final List<({Offset pos, double z})> ballTrail3d = <({Offset pos, double z})>[];
 
   // Unity + PixelFX Game-Feel juice state (local presentation)
   double hitStopTimer = 0.0;
@@ -388,6 +472,7 @@ class SportsCourtMatchState {
     required this.mode,
     required this.hostUserId,
     required this.hostNickname,
+    this.connectionMode = SportsConnectionMode.localWifiLan,
     required this.phase,
     required this.updatedAtMs,
     required this.players,
@@ -402,9 +487,12 @@ class SportsCourtMatchState {
     this.ballVel = Offset.zero,
     this.ballZ = 24.0,
     this.ballVz = 0.0,
+    this.ballCurveAy = 0.0,
     required this.ballTargetPos,
     this.ballBouncedOnTable = false,
     this.ballIsPowerShot = false,
+    this.ballIsSpecialShot = false,
+    this.ballVfxRamp,
   });
 
   PlayerSportActivity get sport => mode.sport;
@@ -445,6 +533,7 @@ class SportsCourtMatchState {
         'mode': mode.name,
         'hostId': hostUserId,
         'hostName': hostNickname,
+        'cm': connectionMode.name,
         'phase': phase.name,
         'sA': scoreA,
         'sB': scoreB,
@@ -454,6 +543,8 @@ class SportsCourtMatchState {
         'lt': lastTouchTeam,
         if (winnerTeam != null) 'win': winnerTeam,
         'bp': ballIsPowerShot ? 1 : 0,
+        'bs': ballIsSpecialShot ? 1 : 0,
+        'ca': ballCurveAy.round(),
         'bx': ballPos.dx.round(),
         'by': ballPos.dy.round(),
         'bvx': ballVel.dx.round(),
@@ -469,7 +560,10 @@ class SportsCourtMatchState {
 
 /// Singleton P2P Casual Sports Match Coordinator & Physics Engine.
 class LobbySportsMatchService extends ChangeNotifier {
-  LobbySportsMatchService._();
+  LobbySportsMatchService._() {
+    LobbySportsLanService.instance.onLanPacketReceived =
+        handleIncomingSportsPacket;
+  }
   static final LobbySportsMatchService instance = LobbySportsMatchService._();
 
   static const int _kStaleMatchExpiryMs = 15000;
@@ -491,17 +585,46 @@ class LobbySportsMatchService extends ChangeNotifier {
   String _localNickname = 'Student';
   LobbyAvatarLook _localLook = const LobbyAvatarLook();
   PlayerSportActivity? _localMatchSport;
+  SportsConnectionMode _preferredConnectionMode =
+      SportsConnectionMode.localWifiLan;
   double _hostBroadcastAccum = 0.0;
   double _clientInputAccum = 0.0;
   bool _pendingClientSwing = false;
-  bool _pendingClientPower = false;
+  SportsSkillType _pendingClientSkill = SportsSkillType.normal;
+  Offset _pendingClientAim = Offset.zero;
 
-  /// Hook wired by `LobbyPresenceService` to broadcast compact MQTT sports packets.
+  /// Hook wired by `LobbyPresenceService` to broadcast compact Online MQTT sports packets.
   void Function(Map<String, dynamic> payload)? onBroadcastSportsPacket;
 
-  /// Optional callback when a match finishes so `SchoolLobbyScreen` can award casual XP!
+  /// Optional callback when a match finishes (casual celebration only — strictly 0 XP!).
   void Function(SportsCourtMatchState finishedMatch, bool localWon)?
       onLocalMatchFinished;
+
+  SportsConnectionMode get preferredConnectionMode => _preferredConnectionMode;
+
+  void setPreferredConnectionMode(SportsConnectionMode mode) {
+    if (_preferredConnectionMode == mode) return;
+    _preferredConnectionMode = mode;
+    notifyListeners();
+  }
+
+  String _localGearIdForSport(PlayerSportActivity sport) {
+    return LobbyDataService.instance.progress.sportsGear.gearIdForSport(sport);
+  }
+
+  void _sendSportsPacket(
+    Map<String, dynamic> payload, {
+    SportsConnectionMode? connectionMode,
+  }) {
+    final mode = connectionMode ??
+        localActiveMatch?.connectionMode ??
+        _preferredConnectionMode;
+    if (mode == SportsConnectionMode.localWifiLan) {
+      LobbySportsLanService.instance.sendLanPacket(payload);
+    } else {
+      onBroadcastSportsPacket?.call(payload);
+    }
+  }
 
   Map<PlayerSportActivity, SportsCourtMatchState> get activeMatches =>
       Map<PlayerSportActivity, SportsCourtMatchState>.unmodifiable(
@@ -579,13 +702,16 @@ class LobbySportsMatchService extends ChangeNotifier {
     _localLook = look;
   }
 
-  /// Creates and hosts a new P2P casual match on [mode.sport] (1v1, 2v2, or 3v3).
-  /// Returns `null` if the court is already occupied by someone else!
+  /// Creates and hosts a new P2P casual match on [mode.sport] (`1v1`, `2v2`, or `3v3`).
+  /// Supports both **Local Wi-Fi / Hotspot LAN** (direct zero-lag UDP host!) and
+  /// **Online Multiplayer** (cloud MQTT!). Returns `null` if the court is already occupied.
   SportsCourtMatchState? hostMatch({
     required SportsMatchMode mode,
     required String hostUserId,
     required String hostNickname,
     required LobbyAvatarLook hostLook,
+    SportsConnectionMode connectionMode = SportsConnectionMode.onlineCloud,
+    bool startLanSocket = true,
   }) {
     configureLocalIdentity(
       userId: hostUserId,
@@ -602,12 +728,14 @@ class LobbySportsMatchService extends ChangeNotifier {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final matchId = 'match_${mode.name}_${hostUserId}_$nowMs';
     final slots = _createInitialSlots(mode);
+    final localGear = _localGearIdForSport(mode.sport);
     // Assign host to Team A Slot 0
     slots.first
       ..userId = _localUserId
       ..nickname = _localNickname
       ..isBot = false
-      ..look = _localLook;
+      ..look = _localLook
+      ..gearId = localGear;
 
     final court = sportsCourtBoundsFor(mode.sport);
     final match = SportsCourtMatchState(
@@ -615,6 +743,7 @@ class LobbySportsMatchService extends ChangeNotifier {
       mode: mode,
       hostUserId: _localUserId,
       hostNickname: _localNickname,
+      connectionMode: connectionMode,
       phase: SportsMatchPhase.lobby,
       updatedAtMs: nowMs,
       players: slots,
@@ -624,13 +753,118 @@ class LobbySportsMatchService extends ChangeNotifier {
 
     _courtMatches[mode.sport] = match;
     _localMatchSport = mode.sport;
+    _preferredConnectionMode = connectionMode;
+
+    if (connectionMode == SportsConnectionMode.localWifiLan && startLanSocket) {
+      LobbySportsLanService.instance.startLanHost(
+        beaconBuilder: () => <String, dynamic>{
+          'matchId': match.matchId,
+          'mode': match.mode.name,
+          'hostId': match.hostUserId,
+          'hostName': match.hostNickname,
+          'humans': match.humanPlayerCount,
+          'maxPlayers': match.mode.maxPlayers,
+        },
+      );
+    }
+
     _broadcastMatchState(match);
     notifyListeners();
     return match;
   }
 
+  /// Joins a discovered classmate hosting on the **same Wi-Fi or Mobile Hotspot** (zero lag!).
+  Future<bool> joinLanHostBeacon(
+    LanSportsHostBeacon beacon, {
+    required String userId,
+    required String nickname,
+    required LobbyAvatarLook look,
+  }) {
+    return joinLanHostByIp(
+      hostIp: beacon.hostIp,
+      hostPort: beacon.hostPort,
+      mode: SportsMatchMode.fromName(beacon.modeName),
+      matchId: beacon.matchId,
+      hostUserId: beacon.hostUserId,
+      hostNickname: beacon.hostNickname,
+      userId: userId,
+      nickname: nickname,
+      look: look,
+    );
+  }
+
+  /// Connects directly by Local Wi-Fi / Hotspot IPv4 (fallback when school routers block UDP broadcast!).
+  Future<bool> joinLanHostByIp({
+    required String hostIp,
+    int hostPort = LobbySportsLanService.kDefaultGamePort,
+    required SportsMatchMode mode,
+    String matchId = '',
+    String hostUserId = 'lan_host',
+    String hostNickname = 'Wi-Fi Host',
+    required String userId,
+    required String nickname,
+    required LobbyAvatarLook look,
+  }) async {
+    configureLocalIdentity(userId: userId, nickname: nickname, look: look);
+    if (_localMatchSport != null) {
+      leaveCurrentMatch();
+    }
+    final localGear = _localGearIdForSport(mode.sport);
+    final handshake = <String, dynamic>{
+      'type': 'sport_invite_reply',
+      'matchId': matchId,
+      'mode': mode.name,
+      'accepted': true,
+      'userId': _localUserId,
+      'nickname': _localNickname,
+      'look': _localLook.toLookString(),
+      'gearId': localGear,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+    };
+    final ok = await LobbySportsLanService.instance.connectToLanHost(
+      hostIp: hostIp,
+      hostPort: hostPort,
+      joinHandshakePacket: handshake,
+    );
+    if (!ok) return false;
+
+    final slots = _createInitialSlots(mode);
+    slots.first
+      ..userId = hostUserId
+      ..nickname = hostNickname
+      ..isBot = false;
+    final court = sportsCourtBoundsFor(mode.sport);
+    final provisional = SportsCourtMatchState(
+      matchId: matchId.isNotEmpty
+          ? matchId
+          : 'lan_join_${DateTime.now().millisecondsSinceEpoch}',
+      mode: mode,
+      hostUserId: hostUserId,
+      hostNickname: hostNickname,
+      connectionMode: SportsConnectionMode.localWifiLan,
+      phase: SportsMatchPhase.lobby,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      players: slots,
+      ballPos: court.center,
+      ballTargetPos: court.center,
+    );
+    _assignHumanToOpenSlot(
+      provisional,
+      userId: _localUserId,
+      nickname: _localNickname,
+      look: _localLook,
+      gearId: localGear,
+    );
+    _courtMatches[mode.sport] = provisional;
+    _localMatchSport = mode.sport;
+    _preferredConnectionMode = SportsConnectionMode.localWifiLan;
+    notifyListeners();
+    return true;
+  }
+
   List<SportsPlayerSlot> _createInitialSlots(SportsMatchMode mode) {
     final slots = <SportsPlayerSlot>[];
+    final starterGear = findSportsGearSpec(null, mode.sport).id;
     for (var team = 0; team < 2; team++) {
       for (var i = 0; i < mode.teamSize; i++) {
         final home = sportsSlotHomePosition(
@@ -648,6 +882,7 @@ class LobbySportsMatchService extends ChangeNotifier {
             nickname: 'Open Slot',
             isBot: false,
             look: const LobbyAvatarLook(isPreset: true, presetName: 'Alex'),
+            gearId: starterGear,
             pos: home,
             homePos: home,
             facing: team == 0 ? AvatarFacing.right : AvatarFacing.left,
@@ -664,20 +899,23 @@ class LobbySportsMatchService extends ChangeNotifier {
     final match = localActiveMatch;
     if (match == null || match.hostUserId != _localUserId) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    onBroadcastSportsPacket?.call(<String, dynamic>{
-      'type': 'sport_invite',
-      'inviteId': 'inv_${match.matchId}_${targetUserId ?? 'all'}_$nowMs',
-      'matchId': match.matchId,
-      'mode': match.mode.name,
-      'hostId': _localUserId,
-      'hostName': _localNickname,
-      if (targetUserId != null && targetUserId.isNotEmpty)
-        'targetId': targetUserId,
-      'ts': nowMs,
-    });
+    _sendSportsPacket(
+      <String, dynamic>{
+        'type': 'sport_invite',
+        'inviteId': 'inv_${match.matchId}_${targetUserId ?? 'all'}_$nowMs',
+        'matchId': match.matchId,
+        'mode': match.mode.name,
+        'hostId': _localUserId,
+        'hostName': _localNickname,
+        if (targetUserId != null && targetUserId.isNotEmpty)
+          'targetId': targetUserId,
+        'ts': nowMs,
+      },
+      connectionMode: match.connectionMode,
+    );
   }
 
-  /// Accepts an incoming Sports Complex match invite and joins an open slot!
+  /// Accepts an incoming Online Sports Complex match invite and joins an open slot!
   bool acceptInvite(
     SportsMatchInvite invite, {
     required String userId,
@@ -705,6 +943,7 @@ class LobbySportsMatchService extends ChangeNotifier {
         mode: invite.mode,
         hostUserId: invite.hostUserId,
         hostNickname: invite.hostNickname,
+        connectionMode: SportsConnectionMode.onlineCloud,
         phase: SportsMatchPhase.lobby,
         updatedAtMs: DateTime.now().millisecondsSinceEpoch,
         players: slots,
@@ -714,11 +953,13 @@ class LobbySportsMatchService extends ChangeNotifier {
       _courtMatches[invite.mode.sport] = match;
     }
 
+    final localGear = _localGearIdForSport(invite.mode.sport);
     final joined = _assignHumanToOpenSlot(
       match,
       userId: _localUserId,
       nickname: _localNickname,
       look: _localLook,
+      gearId: localGear,
     );
     if (!joined) {
       notifyListeners();
@@ -726,16 +967,20 @@ class LobbySportsMatchService extends ChangeNotifier {
     }
 
     _localMatchSport = invite.mode.sport;
-    onBroadcastSportsPacket?.call(<String, dynamic>{
-      'type': 'sport_invite_reply',
-      'matchId': invite.matchId,
-      'mode': invite.mode.name,
-      'accepted': true,
-      'userId': _localUserId,
-      'nickname': _localNickname,
-      'look': _localLook.toLookString(),
-      'ts': DateTime.now().millisecondsSinceEpoch,
-    });
+    _sendSportsPacket(
+      <String, dynamic>{
+        'type': 'sport_invite_reply',
+        'matchId': invite.matchId,
+        'mode': invite.mode.name,
+        'accepted': true,
+        'userId': _localUserId,
+        'nickname': _localNickname,
+        'look': _localLook.toLookString(),
+        'gearId': localGear,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      },
+      connectionMode: match.connectionMode,
+    );
     notifyListeners();
     return true;
   }
@@ -750,6 +995,7 @@ class LobbySportsMatchService extends ChangeNotifier {
     required String userId,
     required String nickname,
     required LobbyAvatarLook look,
+    String? gearId,
   }) {
     if (match.containsUser(userId)) return true;
     // Balance teams: prefer Team B first (opponent!), then alternate open slots
@@ -777,6 +1023,9 @@ class LobbySportsMatchService extends ChangeNotifier {
       ..nickname = nickname
       ..isBot = false
       ..look = look
+      ..gearId = (gearId != null && gearId.isNotEmpty)
+          ? gearId
+          : findSportsGearSpec(null, match.sport).id
       ..pos = target.homePos
       ..facing = target.team == 0 ? AvatarFacing.right : AvatarFacing.left;
     return true;
@@ -828,7 +1077,7 @@ class LobbySportsMatchService extends ChangeNotifier {
     startHostedMatch(fillEmptyWithBots: true);
   }
 
-  /// Leaves the active match cleanly and releases the court lock if host.
+  /// Leaves the active match cleanly, stops any LAN socket, and releases the court lock if host.
   void leaveCurrentMatch() {
     final sport = _localMatchSport;
     if (sport == null) return;
@@ -838,44 +1087,103 @@ class LobbySportsMatchService extends ChangeNotifier {
     if (match != null) {
       if (match.hostUserId == _localUserId) {
         _courtMatches.remove(sport);
-        onBroadcastSportsPacket?.call(<String, dynamic>{
-          'type': 'sport_match_end',
-          'matchId': match.matchId,
-          'sport': sport.name,
-          'ts': DateTime.now().millisecondsSinceEpoch,
-        });
+        _sendSportsPacket(
+          <String, dynamic>{
+            'type': 'sport_match_end',
+            'matchId': match.matchId,
+            'sport': sport.name,
+            'ts': DateTime.now().millisecondsSinceEpoch,
+          },
+          connectionMode: match.connectionMode,
+        );
       } else {
-        onBroadcastSportsPacket?.call(<String, dynamic>{
-          'type': 'sport_leave',
-          'matchId': match.matchId,
-          'sport': sport.name,
-          'userId': _localUserId,
-          'ts': DateTime.now().millisecondsSinceEpoch,
-        });
+        _sendSportsPacket(
+          <String, dynamic>{
+            'type': 'sport_leave',
+            'matchId': match.matchId,
+            'sport': sport.name,
+            'userId': _localUserId,
+            'ts': DateTime.now().millisecondsSinceEpoch,
+          },
+          connectionMode: match.connectionMode,
+        );
+      }
+      if (match.connectionMode == SportsConnectionMode.localWifiLan) {
+        LobbySportsLanService.instance.stopLanSession();
       }
     }
     notifyListeners();
   }
 
-  /// Local player triggers `HIT / PASS` (`isPower: false`) or `SMASH / SPIKE` (`isPower: true`).
-  /// Uses a 0.14s Unity input buffer so tapping slightly before ball arrival still connects cleanly!
-  void triggerLocalSwing({required bool isPower}) {
+  /// Convenience wrapper preserving legacy `isPower` API while routing through Unity Skill system!
+  void triggerLocalSwing({required bool isPower, Offset aimInput = Offset.zero}) {
+    triggerLocalSkill(
+      skill: isPower ? SportsSkillType.power : SportsSkillType.normal,
+      aimInput: aimInput,
+    );
+  }
+
+  /// Unity + PixelFX Tactical Skill Trigger:
+  /// - `normal`: Crisp aimed Clear / Drive / Sipa-or-Set (builds skill charge, trims cooldowns!)
+  /// - `power`: Jump Smash / Roll Spike / Topspin Blast (`1.5s` cooldown + high punch!)
+  /// - `special`: Sport-unique signature skill (`2.8s` cooldown):
+  ///   - Badminton: **NET DROP** (deceptive short drop tight over the net!)
+  ///   - Table Tennis: **CURVE SPIN** (low fast Magnus curve shot!)
+  ///   - Sepak Takraw: **DIVE SAVE** (acrobatic lunge + extended 122px rescue reach + high save lob!)
+  void triggerLocalSkill({
+    required SportsSkillType skill,
+    Offset aimInput = Offset.zero,
+  }) {
     final match = localActiveMatch;
     final slot = localPlayerSlot;
     if (match == null || slot == null) return;
     if (match.phase != SportsMatchPhase.playing) return;
     if (slot.swingCooldown > 0.0) return;
+    if (skill == SportsSkillType.power && slot.powerCooldown > 0.0) return;
+    if (skill == SportsSkillType.special && slot.specialCooldown > 0.0) return;
+
+    final gear = findSportsGearSpec(slot.gearId, match.sport);
+    final isPower = skill == SportsSkillType.power;
+    final isSpecial = skill == SportsSkillType.special;
 
     slot.swingTimer = 1.0;
-    slot.swingIsPower = isPower;
-    slot.swingCooldown = 0.22;
-    slot.swingBufferTimer = 0.14;
-    slot.swingBufferIsPower = isPower;
+    slot.swingSkill = skill;
+    slot.swingIsPower = isPower || isSpecial;
+    slot.swingCooldown = 0.20;
+    slot.swingBufferTimer = 0.15;
+    slot.swingBufferIsPower = isPower || isSpecial;
+    slot.swingBufferSkill = skill;
+    slot.swingBufferAim = aimInput;
 
-    // Bug #5 fix: only launch vertical jump when grounded (no mid-air infinite jumping!)
-    if (isPower && slot.jumpZ <= 2.0) {
-      slot.jumpVz = match.sport == PlayerSportActivity.sepakTakraw ? 185.0 : 145.0;
-      slot.squashY = 1.15;
+    if (isPower) {
+      slot.powerCooldown = 1.5;
+    } else if (isSpecial) {
+      slot.specialCooldown = 2.8;
+    }
+
+    // Sepak Takraw DIVE SAVE immediately lunges toward the ball on activation!
+    if (isSpecial && match.sport == PlayerSportActivity.sepakTakraw) {
+      final toBall = match.ballPos - slot.pos;
+      final dir = toBall.distance > 2.0
+          ? toBall / toBall.distance
+          : Offset(slot.team == 0 ? 1.0 : -1.0, 0.0);
+      slot.dashTimer = 0.18;
+      slot.dashVel = dir * 340.0;
+      slot.squashY = 0.80;
+      match.vfxList.add(
+        SportsImpactVfx(
+          pos: Offset(slot.pos.dx, slot.pos.dy + 2),
+          color: gear.secondaryColor,
+          customRamp: gear.vfxRamp,
+          kind: SportsVfxKind.dashTrail,
+          maxAge: 0.34,
+        ),
+      );
+    } else if (isPower && slot.jumpZ <= 2.0) {
+      // Only launch vertical jump when grounded (no mid-air infinite jumping!)
+      slot.jumpVz =
+          match.sport == PlayerSportActivity.sepakTakraw ? 190.0 : 150.0;
+      slot.squashY = 1.16;
       match.vfxList.add(
         SportsImpactVfx(
           pos: Offset(slot.pos.dx, slot.pos.dy + 2),
@@ -884,22 +1192,83 @@ class LobbySportsMatchService extends ChangeNotifier {
           maxAge: 0.34,
         ),
       );
-    } else if (!isPower) {
+    } else if (isSpecial) {
+      slot.squashY = 1.12;
+      match.vfxList.add(
+        SportsImpactVfx(
+          pos: Offset(slot.pos.dx, slot.pos.dy + 2),
+          color: gear.secondaryColor,
+          customRamp: gear.vfxRamp,
+          kind: SportsVfxKind.jumpDust,
+          maxAge: 0.32,
+        ),
+      );
+    } else {
       slot.squashY = 0.90;
     }
 
     if (match.hostUserId == _localUserId) {
-      if (_attemptPlayerHit(match, slot, isPower: isPower)) {
+      if (_attemptPlayerHit(
+        match,
+        slot,
+        skill: skill,
+        aimInput: aimInput,
+      )) {
         slot.swingBufferTimer = 0.0;
       }
     } else {
       _pendingClientSwing = true;
-      _pendingClientPower = isPower;
+      _pendingClientSkill = skill;
+      _pendingClientAim = aimInput;
       _sendClientInput(match, slot, forceImmediate: true);
     }
+    notifyListeners();
   }
 
-  /// Advances 60 FPS match simulation, bot AI, projectile physics, hit-stop, VFX, & MQTT sync.
+  /// Unity Quick-Step Dash (`1.35s` cooldown) — crisp burst movement toward [dashDir]
+  /// (or automatically toward the ball landing point if standing still!) with PixelFX trail!
+  void triggerLocalDash(Offset dashDir) {
+    final match = localActiveMatch;
+    final slot = localPlayerSlot;
+    if (match == null || slot == null) return;
+    if (match.phase != SportsMatchPhase.playing &&
+        match.phase != SportsMatchPhase.countdown) {
+      return;
+    }
+    if (slot.dashCooldown > 0.0 || slot.dashTimer > 0.0) return;
+
+    Offset dir = dashDir;
+    if (dir.distanceSquared < 0.04) {
+      final toTarget = match.ballTargetPos - slot.pos;
+      if (toTarget.distance > 4.0) {
+        dir = toTarget / toTarget.distance;
+      } else {
+        dir = Offset(slot.team == 0 ? 1.0 : -1.0, 0.0);
+      }
+    } else {
+      dir = dir / dir.distance;
+    }
+
+    final gear = findSportsGearSpec(slot.gearId, match.sport);
+    slot.dashCooldown = 1.35;
+    slot.dashTimer = 0.16;
+    slot.dashVel = dir * 420.0;
+    slot.squashY = 0.85;
+    match.vfxList.add(
+      SportsImpactVfx(
+        pos: Offset(slot.pos.dx, slot.pos.dy + 2),
+        color: gear.secondaryColor,
+        customRamp: gear.vfxRamp,
+        kind: SportsVfxKind.dashTrail,
+        dirX: dir.dx,
+        maxAge: 0.34,
+      ),
+    );
+    LobbyAudioService.instance.playWaveEmote();
+    notifyListeners();
+  }
+
+  /// Advances 60 FPS match simulation, bot AI, projectile physics, hit-stop, VFX, & LAN/Online sync.
   bool tick(
     double dt, {
     required Offset localMoveInput,
@@ -925,6 +1294,7 @@ class LobbySportsMatchService extends ChangeNotifier {
 
     for (final match in _courtMatches.values) {
       final isHost = match.hostUserId == _localUserId;
+      final isLan = match.connectionMode == SportsConnectionMode.localWifiLan;
       final localSlot = match.slotForUser(_localUserId);
 
       // Decay screen shake even during impact freeze so camera shudder stays responsive
@@ -932,7 +1302,7 @@ class LobbySportsMatchService extends ChangeNotifier {
         match.screenShake = math.max(0.0, match.screenShake - clampedDt * 24.0);
       }
 
-      // Bug P3 fix (PixelFX Act Rule): during hit-stop freeze, HOLD EVERYTHING STILL together
+      // PixelFX Act Rule: during hit-stop freeze, HOLD EVERYTHING STILL together
       // (characters, swing pose, jump arc, ball, and VFX) so contact frames read with maximum punch!
       if (match.hitStopTimer > 0) {
         match.hitStopTimer = math.max(0.0, match.hitStopTimer - clampedDt);
@@ -945,19 +1315,23 @@ class LobbySportsMatchService extends ChangeNotifier {
       }
       match.vfxList.removeWhere((v) => v.isDone);
 
-      // Update local player movement inside their strictly clamped court half!
+      // Update local player movement + Quick-Step Dash inside their strictly clamped court half!
       if (localSlot != null &&
           (match.phase == SportsMatchPhase.playing ||
               match.phase == SportsMatchPhase.countdown)) {
-        _moveSlotInHalf(
-          match,
-          localSlot,
-          localMoveInput,
-          clampedDt,
-        );
+        if (localSlot.dashTimer > 0) {
+          _moveSlotWithVelocity(match, localSlot, localSlot.dashVel, clampedDt);
+        } else {
+          _moveSlotInHalf(
+            match,
+            localSlot,
+            localMoveInput,
+            clampedDt,
+          );
+        }
       }
 
-      // Animate swing timers, input buffers, cooldowns, jump elevation & squash-and-stretch
+      // Animate swing timers, input buffers, skill cooldowns, dash bursts, jump & squash-and-stretch
       for (final p in match.players) {
         if (p.swingTimer > 0) {
           p.swingTimer = math.max(0.0, p.swingTimer - clampedDt * 3.4);
@@ -965,10 +1339,30 @@ class LobbySportsMatchService extends ChangeNotifier {
         if (p.swingCooldown > 0) {
           p.swingCooldown = math.max(0.0, p.swingCooldown - clampedDt);
         }
+        if (p.powerCooldown > 0) {
+          p.powerCooldown = math.max(0.0, p.powerCooldown - clampedDt);
+        }
+        if (p.specialCooldown > 0) {
+          p.specialCooldown = math.max(0.0, p.specialCooldown - clampedDt);
+        }
+        if (p.dashCooldown > 0) {
+          p.dashCooldown = math.max(0.0, p.dashCooldown - clampedDt);
+        }
+        if (p.dashTimer > 0) {
+          p.dashTimer = math.max(0.0, p.dashTimer - clampedDt);
+          if (p != localSlot) {
+            _moveSlotWithVelocity(match, p, p.dashVel, clampedDt);
+          }
+        }
         if (p.swingBufferTimer > 0) {
           p.swingBufferTimer = math.max(0.0, p.swingBufferTimer - clampedDt);
           if (isHost && match.phase == SportsMatchPhase.playing) {
-            if (_attemptPlayerHit(match, p, isPower: p.swingBufferIsPower)) {
+            if (_attemptPlayerHit(
+              match,
+              p,
+              skill: p.swingBufferSkill,
+              aimInput: p.swingBufferAim,
+            )) {
               p.swingBufferTimer = 0.0;
             }
           }
@@ -993,34 +1387,42 @@ class LobbySportsMatchService extends ChangeNotifier {
             }
           }
         }
-        p.squashY = ui.lerpDouble(p.squashY, 1.0, (clampedDt * 12.0).clamp(0.0, 1.0))!;
+        p.squashY =
+            ui.lerpDouble(p.squashY, 1.0, (clampedDt * 12.0).clamp(0.0, 1.0))!;
       }
 
       if (isHost) {
         _tickHostSimulation(match, clampedDt, nowMs);
         _hostBroadcastAccum += clampedDt;
-        if (_hostBroadcastAccum >= 0.08) {
+        // 30 Hz zero-lag LAN sync (`0.033s`) vs 12.5 Hz Online MQTT (`0.08s`)!
+        final syncInterval = isLan ? 0.033 : 0.08;
+        if (_hostBroadcastAccum >= syncInterval) {
           _hostBroadcastAccum = 0.0;
           _broadcastMatchState(match);
         }
       } else {
-        // Bug #3 fix: 60 FPS smooth client-side projectile physics extrapolation between host ticks!
+        // 60 FPS smooth client-side projectile physics extrapolation between host ticks!
         if (match.phase == SportsMatchPhase.playing && match.ballZ > 0.0) {
           final g = _gravityForSport(match.sport);
           final k = _dragForSport(match.sport);
           final dragFactor = math.exp(-k * clampedDt);
-          match.ballVel = match.ballVel * dragFactor;
+          match.ballVel = Offset(
+            match.ballVel.dx * dragFactor,
+            (match.ballVel.dy + match.ballCurveAy * clampedDt) * dragFactor,
+          );
           match.ballPos = match.ballPos + match.ballVel * clampedDt;
           match.ballZ = math.max(0.0, match.ballZ + match.ballVz * clampedDt);
           match.ballVz -= g * clampedDt;
           _recordBallTrail(match);
         }
         if (match.pointBannerTimer > 0) {
-          match.pointBannerTimer = math.max(0.0, match.pointBannerTimer - clampedDt);
+          match.pointBannerTimer =
+              math.max(0.0, match.pointBannerTimer - clampedDt);
         }
         if (localSlot != null) {
           _clientInputAccum += clampedDt;
-          if (_clientInputAccum >= 0.075) {
+          final inputInterval = isLan ? 0.033 : 0.075;
+          if (_clientInputAccum >= inputInterval) {
             _clientInputAccum = 0.0;
             _sendClientInput(match, localSlot, forceImmediate: false);
           }
@@ -1032,13 +1434,41 @@ class LobbySportsMatchService extends ChangeNotifier {
     return anyChanged;
   }
 
+  void _moveSlotWithVelocity(
+    SportsCourtMatchState match,
+    SportsPlayerSlot slot,
+    Offset velocity,
+    double dt,
+  ) {
+    final half = sportsTeamHalfBounds(match.sport, slot.team);
+    var nx = (slot.pos.dx + velocity.dx * dt).clamp(half.left, half.right);
+    var ny = (slot.pos.dy + velocity.dy * dt).clamp(half.top, half.bottom);
+    for (final mate in match.players) {
+      if (mate.slotKey == slot.slotKey ||
+          mate.team != slot.team ||
+          !mate.isOccupied) {
+        continue;
+      }
+      final diff = Offset(nx, ny) - mate.pos;
+      final dist = diff.distance;
+      if (dist < 38.0 && dist > 0.001) {
+        final push = (diff / dist) * (38.0 - dist);
+        nx = (nx + push.dx).clamp(half.left, half.right);
+        ny = (ny + push.dy).clamp(half.top, half.bottom);
+      }
+    }
+    slot.pos = Offset(nx, ny);
+    slot.isWalking = true;
+    slot.facing = slot.team == 0 ? AvatarFacing.right : AvatarFacing.left;
+  }
+
   void _moveSlotInHalf(
     SportsCourtMatchState match,
     SportsPlayerSlot slot,
     Offset dir,
     double dt,
   ) {
-    final speed = match.sport == PlayerSportActivity.tableTennis ? 195.0 : 210.0;
+    final speed = match.sport == PlayerSportActivity.tableTennis ? 215.0 : 228.0;
     final half = sportsTeamHalfBounds(match.sport, slot.team);
     if (dir.distanceSquared > 0.01) {
       final norm = dir.distance > 1.0 ? dir / dir.distance : dir;
@@ -1047,7 +1477,9 @@ class LobbySportsMatchService extends ChangeNotifier {
 
       // Enforce teammate personal space separation (>= 38px) so 2v2/3v3 players NEVER overlap!
       for (final mate in match.players) {
-        if (mate.slotKey == slot.slotKey || mate.team != slot.team || !mate.isOccupied) {
+        if (mate.slotKey == slot.slotKey ||
+            mate.team != slot.team ||
+            !mate.isOccupied) {
           continue;
         }
         final diff = Offset(nx, ny) - mate.pos;
@@ -1175,12 +1607,15 @@ class LobbySportsMatchService extends ChangeNotifier {
     // ── ACTIVE PLAYING PHYSICS ──
     _tickBotAi(match, dt);
 
-    // 2.5D Exact Exponential-Drag Projectile Integration tailored to each sport!
+    // 2.5D Exact Exponential-Drag + Lateral Magnus Spin Projectile Integration!
     final gravity = _gravityForSport(match.sport);
     final airDrag = _dragForSport(match.sport);
 
     final dragFactor = math.exp(-airDrag * dt);
-    match.ballVel = match.ballVel * dragFactor;
+    match.ballVel = Offset(
+      match.ballVel.dx * dragFactor,
+      (match.ballVel.dy + match.ballCurveAy * dt) * dragFactor,
+    );
     match.ballPos = match.ballPos + match.ballVel * dt;
     match.ballZ += match.ballVz * dt;
     match.ballVz -= gravity * dt;
@@ -1191,7 +1626,7 @@ class LobbySportsMatchService extends ChangeNotifier {
         !match.ballBouncedOnTable &&
         match.ballZ <= 14.0 &&
         match.ballVz < 0) {
-      const tableRect = Rect.fromLTWH(896, 464, 108, 64);
+      const tableRect = Rect.fromLTWH(938, 280, 108, 64);
       if (tableRect.inflate(6.0).contains(match.ballPos)) {
         match.ballBouncedOnTable = true;
         match.ballZ = 14.0;
@@ -1307,8 +1742,10 @@ class LobbySportsMatchService extends ChangeNotifier {
           (p.pos - match.ballPos).distance <= 56.0 &&
           p.swingCooldown <= 0.0) {
         final doPower = (match.rallyCount >= 2 && (match.rallyCount % 3 == 0));
+        final botSkill = doPower ? SportsSkillType.power : SportsSkillType.normal;
         p.swingTimer = 1.0;
         p.swingIsPower = doPower;
+        p.swingSkill = botSkill;
         p.swingCooldown = 0.28;
         if (doPower && p.jumpZ <= 2.0) {
           p.jumpVz =
@@ -1322,7 +1759,7 @@ class LobbySportsMatchService extends ChangeNotifier {
             ),
           );
         }
-        _attemptPlayerHit(match, p, isPower: doPower);
+        _attemptPlayerHit(match, p, skill: botSkill);
       }
     }
   }
@@ -1330,34 +1767,55 @@ class LobbySportsMatchService extends ChangeNotifier {
   bool _attemptPlayerHit(
     SportsCourtMatchState match,
     SportsPlayerSlot hitter, {
-    required bool isPower,
+    SportsSkillType skill = SportsSkillType.normal,
+    Offset aimInput = Offset.zero,
   }) {
+    final isPower = skill == SportsSkillType.power;
+    final isSpecial = skill == SportsSkillType.special;
     final netX = sportsCourtNetXFor(match.sport);
-    // Bug #5 fix: cannot reach through the net to hit balls still deep in opponent's court!
+    // Cannot reach through the net to hit balls still deep in opponent's court!
     final onHitterSide = (hitter.team == 0 && match.ballPos.dx <= netX + 18.0) ||
         (hitter.team == 1 && match.ballPos.dx >= netX - 18.0);
     if (!onHitterSide) return false;
 
-    final reach = match.sport == PlayerSportActivity.tableTennis ? 82.0 : 94.0;
+    final baseReach =
+        match.sport == PlayerSportActivity.tableTennis ? 84.0 : 96.0;
+    final reach = (isSpecial && match.sport == PlayerSportActivity.sepakTakraw)
+        ? 124.0
+        : (isSpecial ? baseReach + 12.0 : baseReach);
     final dist = (hitter.pos - match.ballPos).distance;
-    if (dist > reach || match.ballZ > 78.0) return false;
+    if (dist > reach || match.ballZ > 82.0) return false;
 
     // Prevent double-hitting instantly on the same frame (allow Sepak Takraw teammate SET reception when teamTouches == 1)
     final movingAway = (hitter.team == 0 && match.ballVel.dx > 60) ||
         (hitter.team == 1 && match.ballVel.dx < -60);
-    if (movingAway && match.lastTouchTeam == hitter.team && match.teamTouches == 0) {
+    if (movingAway &&
+        match.lastTouchTeam == hitter.team &&
+        match.teamTouches == 0) {
       return false;
     }
 
     final rng = math.Random(
-      DateTime.now().millisecondsSinceEpoch ^ hitter.slotIndex ^ match.rallyCount,
+      DateTime.now().millisecondsSinceEpoch ^
+          hitter.slotIndex ^
+          match.rallyCount,
     );
     final gravity = _gravityForSport(match.sport);
     final dragK = _dragForSport(match.sport);
+    final gear = findSportsGearSpec(hitter.gearId, match.sport);
 
-    // Bug #2 fix: Sepak Takraw 3v3 authentic Touch-1 Receive -> Pass/SET to Feeder or Striker!
+    // Reward clean Normal shots by building rally momentum & trimming skill cooldowns slightly!
+    if (skill == SportsSkillType.normal) {
+      hitter.skillCharge = (hitter.skillCharge + 0.22).clamp(0.0, 1.0);
+      hitter.powerCooldown = math.max(0.0, hitter.powerCooldown - 0.35);
+      hitter.specialCooldown = math.max(0.0, hitter.specialCooldown - 0.40);
+    } else {
+      hitter.skillCharge = (hitter.skillCharge + 0.10).clamp(0.0, 1.0);
+    }
+
+    // Sepak Takraw 3v3 authentic Touch-1 Receive -> Pass/SET to Feeder or Striker!
     if (match.mode == SportsMatchMode.sepakTakraw3v3 &&
-        !isPower &&
+        skill == SportsSkillType.normal &&
         match.lastTouchTeam != hitter.team &&
         hitter.slotIndex == 0 &&
         match.teamTouches == 0) {
@@ -1372,6 +1830,7 @@ class LobbySportsMatchService extends ChangeNotifier {
         const passTime = 0.68;
         final z0 = math.max(18.0, match.ballZ);
         match.ballZ = z0;
+        match.ballCurveAy = 0.0;
         match.ballVel = _exactLaunchVelocity(
           delta: targetMate.pos - match.ballPos,
           totalFlightTime: passTime,
@@ -1385,13 +1844,16 @@ class LobbySportsMatchService extends ChangeNotifier {
         );
         match.ballTargetPos = targetMate.pos;
         match.ballIsPowerShot = false;
+        match.ballIsSpecialShot = false;
+        match.ballVfxRamp = gear.vfxRamp;
         match.teamTouches = 1;
         match.lastTouchTeam = hitter.team;
         LobbyAudioService.instance.playSepakKick(isPower: false);
         match.vfxList.add(
           SportsImpactVfx(
             pos: Offset(match.ballPos.dx, match.ballPos.dy - z0 * 0.6),
-            color: const Color(0xFF38BDF8),
+            color: gear.secondaryColor,
+            customRamp: gear.vfxRamp,
             kind: SportsVfxKind.setPass,
             dirX: hitter.team == 0 ? 1.0 : -1.0,
             label: 'SET!',
@@ -1402,33 +1864,59 @@ class LobbySportsMatchService extends ChangeNotifier {
       }
     }
 
-    // Bug #1 fix: Exact closed-form ballistics so EVERY shot lands cleanly on `ballTargetPos` (< 2px error!)
+    // Exact closed-form ballistics + Directional Aiming from joystick/WASD!
     final oppTeam = hitter.team == 0 ? 1 : 0;
     final oppHalf = sportsTeamHalfBounds(match.sport, oppTeam);
     final z0 = math.max(18.0, match.ballZ);
+    final hasAim = aimInput.distanceSquared > 0.08;
+    // Aiming sideways (`aimInput.dy`) targets top/bottom corner; forward/back (`aimInput.dx`) adjusts depth!
+    final lateralFrac = hasAim
+        ? (0.5 + aimInput.dy.clamp(-1.0, 1.0) * 0.42).clamp(0.08, 0.92)
+        : rng.nextDouble();
+    final depthFrac = hasAim
+        ? (0.5 +
+                (hitter.team == 0 ? aimInput.dx : -aimInput.dx)
+                        .clamp(-1.0, 1.0) *
+                    0.35)
+            .clamp(0.15, 0.88)
+        : rng.nextDouble();
+
     double targetX;
     double targetY;
     double flightTime;
     double launchVz;
+    double curveAy = 0.0;
 
     if (match.sport == PlayerSportActivity.tableTennis) {
-      // Exact 2-arc ping-pong shot: Arc 1 lands on opponent's half of the blue table (`952..998` or `902..948`),
-      // then bounces smoothly to receiver's paddle at `targetX, targetY`!
+      // Exact 2-arc ping-pong shot across the relocated Top-Right table (`938..1046, 280..344`)
       targetX = oppTeam == 0
-          ? ui.lerpDouble(836, 872, rng.nextDouble())!
-          : ui.lerpDouble(1028, 1064, rng.nextDouble())!;
-      targetY = ui.lerpDouble(466, 526, rng.nextDouble())!;
-      final bouncePointX = oppTeam == 0 ? 922.0 : 978.0;
-      final fracToBounce =
-          ((bouncePointX - match.ballPos.dx).abs() / math.max(20.0, (targetX - match.ballPos.dx).abs()))
-              .clamp(0.45, 0.72);
-      flightTime = isPower ? 0.56 : 0.76;
+          ? ui.lerpDouble(860, 902, depthFrac)!
+          : ui.lerpDouble(1082, 1124, depthFrac)!;
+      targetY = ui.lerpDouble(280, 344, lateralFrac)!;
+      final bouncePointX = oppTeam == 0 ? 964.0 : 1020.0;
+      final fracToBounce = ((bouncePointX - match.ballPos.dx).abs() /
+              math.max(20.0, (targetX - match.ballPos.dx).abs()))
+          .clamp(0.45, 0.72);
+      flightTime = isPower ? 0.54 : (isSpecial ? 0.64 : 0.76);
       final tToTable = flightTime * fracToBounce;
-      match.ballVel = _exactLaunchVelocity(
+      final baseVel = _exactLaunchVelocity(
         delta: Offset(targetX, targetY) - match.ballPos,
         totalFlightTime: flightTime,
         dragK: dragK,
       );
+      if (isSpecial) {
+        // CURVE SPIN: live lateral Magnus bend compensating initial vy so it curves INTO targetY!
+        final spinSign = (hasAim && aimInput.dy.abs() > 0.12)
+            ? (aimInput.dy >= 0 ? 1.0 : -1.0)
+            : (match.rallyCount.isEven ? 1.0 : -1.0);
+        curveAy = spinSign * 260.0;
+        match.ballVel = Offset(
+          baseVel.dx,
+          baseVel.dy - 0.5 * curveAy * flightTime,
+        );
+      } else {
+        match.ballVel = baseVel;
+      }
       launchVz = _exactLaunchVz(
         z0: z0,
         zEnd: 14.0,
@@ -1436,19 +1924,28 @@ class LobbySportsMatchService extends ChangeNotifier {
         flightTime: tToTable,
       );
       match.ballBouncedOnTable = false;
-      LobbyAudioService.instance.playPingPongHit(isPower: isPower);
+      LobbyAudioService.instance.playPingPongHit(isPower: isPower || isSpecial);
     } else if (match.sport == PlayerSportActivity.badminton) {
-      targetX = ui.lerpDouble(
-        oppHalf.left + 14,
-        oppHalf.right - 14,
-        rng.nextDouble(),
-      )!;
-      targetY = ui.lerpDouble(
-        oppHalf.top + 12,
-        oppHalf.bottom - 12,
-        rng.nextDouble(),
-      )!;
-      flightTime = isPower ? 0.62 : 1.05;
+      if (isSpecial) {
+        // NET DROP: deceptive soft drop landing tight just past the net!
+        targetX = oppTeam == 0
+            ? ui.lerpDouble(oppHalf.right - 38, oppHalf.right - 12, rng.nextDouble())!
+            : ui.lerpDouble(oppHalf.left + 12, oppHalf.left + 38, rng.nextDouble())!;
+        targetY = ui.lerpDouble(oppHalf.top + 16, oppHalf.bottom - 16, lateralFrac)!;
+        flightTime = 0.72;
+      } else {
+        targetX = ui.lerpDouble(
+          oppHalf.left + 14,
+          oppHalf.right - 14,
+          oppTeam == 0 ? (1.0 - depthFrac) : depthFrac,
+        )!;
+        targetY = ui.lerpDouble(
+          oppHalf.top + 12,
+          oppHalf.bottom - 12,
+          lateralFrac,
+        )!;
+        flightTime = isPower ? 0.58 : 1.02;
+      }
       match.ballVel = _exactLaunchVelocity(
         delta: Offset(targetX, targetY) - match.ballPos,
         totalFlightTime: flightTime,
@@ -1460,20 +1957,21 @@ class LobbySportsMatchService extends ChangeNotifier {
         gravity: gravity,
         flightTime: flightTime,
       );
-      LobbyAudioService.instance.playBadmintonHit(isPower: isPower);
+      LobbyAudioService.instance.playBadmintonHit(isPower: isPower || isSpecial);
     } else {
       // Sepak Takraw 3v3
       targetX = ui.lerpDouble(
         oppHalf.left + 16,
         oppHalf.right - 16,
-        rng.nextDouble(),
+        oppTeam == 0 ? (1.0 - depthFrac) : depthFrac,
       )!;
       targetY = ui.lerpDouble(
         oppHalf.top + 14,
         oppHalf.bottom - 14,
-        rng.nextDouble(),
+        lateralFrac,
       )!;
-      flightTime = isPower ? 0.66 : 1.06;
+      // DIVE SAVE launches a high forgiving defensive rescue lob (`1.24s`), ROLL SPIKE slams fast (`0.62s`)!
+      flightTime = isPower ? 0.62 : (isSpecial ? 1.24 : 1.04);
       match.ballVel = _exactLaunchVelocity(
         delta: Offset(targetX, targetY) - match.ballPos,
         totalFlightTime: flightTime,
@@ -1485,40 +1983,59 @@ class LobbySportsMatchService extends ChangeNotifier {
         gravity: gravity,
         flightTime: flightTime,
       );
-      LobbyAudioService.instance.playSepakKick(isPower: isPower);
+      LobbyAudioService.instance.playSepakKick(isPower: isPower || isSpecial);
     }
 
     match.ballZ = z0;
     match.ballVz = launchVz;
+    match.ballCurveAy = curveAy;
     match.ballTargetPos = Offset(targetX, targetY);
     match.ballIsPowerShot = isPower;
+    match.ballIsSpecialShot = isSpecial;
+    match.ballVfxRamp = gear.vfxRamp;
     match.lastTouchTeam = hitter.team;
     match.teamTouches = 0;
     match.rallyCount++;
 
-    // Unity + PixelFX Game-Feel Juice on impact (unified hit-stop freeze + directional sparks)!
+    // Unity + PixelFX Game-Feel Juice on impact (unified hit-stop freeze + gear-colored sparks)!
     if (isPower) {
       match.hitStopTimer = 0.056; // Punchy 56ms PixelFX Act contact freeze!
-      match.screenShake = 6.0;
+      match.screenShake = 6.2;
+    } else if (isSpecial) {
+      match.hitStopTimer = 0.044;
+      match.screenShake = 4.2;
     } else {
       match.hitStopTimer = 0.020; // Subtle 20ms crisp contact snap!
     }
-    final callout = isPower
+
+    final callout = isSpecial
         ? (match.sport == PlayerSportActivity.sepakTakraw
-            ? 'ROLL SPIKE!'
+            ? 'DIVE SAVE!'
             : (match.sport == PlayerSportActivity.badminton
-                ? 'SMASH!'
-                : 'SPIN SHOT!'))
-        : (match.rallyCount >= 5 ? 'RALLY x${match.rallyCount}!' : '');
+                ? 'NET DROP!'
+                : 'CURVE SPIN!'))
+        : (isPower
+            ? (match.sport == PlayerSportActivity.sepakTakraw
+                ? 'ROLL SPIKE!'
+                : (match.sport == PlayerSportActivity.badminton
+                    ? 'SMASH!'
+                    : 'TOPSPIN!'))
+            : (match.rallyCount >= 5 ? 'RALLY x${match.rallyCount}!' : ''));
+
     match.vfxList.add(
       SportsImpactVfx(
         pos: Offset(match.ballPos.dx, match.ballPos.dy - match.ballZ * 0.6),
-        color: isPower ? const Color(0xFFFACC15) : const Color(0xFF38BDF8),
-        isPower: isPower,
-        kind: isPower ? SportsVfxKind.powerHit : SportsVfxKind.hit,
+        color: isSpecial
+            ? const Color(0xFF34D399)
+            : (isPower ? gear.secondaryColor : gear.vfxRamp[2]),
+        isPower: isPower || isSpecial,
+        kind: isSpecial
+            ? SportsVfxKind.specialHit
+            : (isPower ? SportsVfxKind.powerHit : SportsVfxKind.hit),
+        customRamp: gear.vfxRamp,
         dirX: hitter.team == 0 ? 1.0 : -1.0,
         label: callout,
-        maxAge: isPower ? 0.56 : 0.34,
+        maxAge: (isPower || isSpecial) ? 0.58 : 0.34,
       ),
     );
     return true;
@@ -1531,6 +2048,7 @@ class LobbySportsMatchService extends ChangeNotifier {
       p.isWalking = false;
       p.jumpZ = 0;
       p.jumpVz = 0;
+      p.dashTimer = 0;
     }
     final server = match.players.firstWhere(
       (p) => p.team == match.servingTeam,
@@ -1540,9 +2058,12 @@ class LobbySportsMatchService extends ChangeNotifier {
     match.ballVel = Offset.zero;
     match.ballZ = 24.0;
     match.ballVz = 0.0;
+    match.ballCurveAy = 0.0;
     match.ballTrail.clear();
+    match.ballTrail3d.clear();
     match.ballTargetPos = match.ballPos;
     match.ballIsPowerShot = false;
+    match.ballIsSpecialShot = false;
   }
 
   void _launchServe(SportsCourtMatchState match) {
@@ -1552,9 +2073,10 @@ class LobbySportsMatchService extends ChangeNotifier {
     );
     server.swingTimer = 1.0;
     server.swingIsPower = false;
+    server.swingSkill = SportsSkillType.normal;
     match.lastTouchTeam = server.team;
     match.teamTouches = 2; // Ensure immediate serve crosses the net cleanly
-    _attemptPlayerHit(match, server, isPower: false);
+    _attemptPlayerHit(match, server, skill: SportsSkillType.normal);
   }
 
   void _recordBallTrail(SportsCourtMatchState match) {
@@ -1563,13 +2085,20 @@ class LobbySportsMatchService extends ChangeNotifier {
     if (match.ballTrail.length > 10) {
       match.ballTrail.removeAt(0);
     }
+    match.ballTrail3d.add((pos: match.ballPos, z: match.ballZ));
+    if (match.ballTrail3d.length > 10) {
+      match.ballTrail3d.removeAt(0);
+    }
   }
 
   void _broadcastMatchState(SportsCourtMatchState match) {
-    onBroadcastSportsPacket?.call(<String, dynamic>{
-      'type': 'sport_match_state',
-      ...match.toNetworkJson(),
-    });
+    _sendSportsPacket(
+      <String, dynamic>{
+        'type': 'sport_match_state',
+        ...match.toNetworkJson(),
+      },
+      connectionMode: match.connectionMode,
+    );
   }
 
   void _sendClientInput(
@@ -1577,21 +2106,29 @@ class LobbySportsMatchService extends ChangeNotifier {
     SportsPlayerSlot slot, {
     required bool forceImmediate,
   }) {
-    onBroadcastSportsPacket?.call(<String, dynamic>{
-      'type': 'sport_input',
-      'matchId': match.matchId,
-      'sport': match.sport.name,
-      'userId': _localUserId,
-      'x': slot.pos.dx.round(),
-      'y': slot.pos.dy.round(),
-      'w': slot.isWalking ? 1 : 0,
-      'swing': _pendingClientSwing ? 1 : 0,
-      'power': _pendingClientPower ? 1 : 0,
-      'ts': DateTime.now().millisecondsSinceEpoch,
-    });
+    _sendSportsPacket(
+      <String, dynamic>{
+        'type': 'sport_input',
+        'matchId': match.matchId,
+        'sport': match.sport.name,
+        'userId': _localUserId,
+        'x': slot.pos.dx.round(),
+        'y': slot.pos.dy.round(),
+        'w': slot.isWalking ? 1 : 0,
+        'swing': _pendingClientSwing ? 1 : 0,
+        'power': _pendingClientSkill == SportsSkillType.power ? 1 : 0,
+        'sk': _pendingClientSkill.code,
+        'ax': (_pendingClientAim.dx * 100).round(),
+        'ay': (_pendingClientAim.dy * 100).round(),
+        'g': slot.gearId,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      },
+      connectionMode: match.connectionMode,
+    );
     if (forceImmediate) {
       _pendingClientSwing = false;
-      _pendingClientPower = false;
+      _pendingClientSkill = SportsSkillType.normal;
+      _pendingClientAim = Offset.zero;
     }
   }
 
@@ -1635,19 +2172,21 @@ class LobbySportsMatchService extends ChangeNotifier {
       if (!accepted) return;
       final match = localActiveMatch;
       if (match == null ||
-          match.matchId != matchId ||
+          (matchId.isNotEmpty && match.matchId != matchId) ||
           match.hostUserId != _localUserId) {
         return;
       }
       final uid = payload['userId']?.toString() ?? '';
       final nick = payload['nickname']?.toString() ?? 'Classmate';
       final lookStr = payload['look']?.toString() ?? 'preset:Alex';
+      final gearId = payload['gearId']?.toString() ?? '';
       if (uid.isEmpty) return;
       _assignHumanToOpenSlot(
         match,
         userId: uid,
         nickname: nick,
         look: LobbyAvatarLook.fromLookString(lookStr),
+        gearId: gearId,
       );
       match.updatedAtMs = nowMs;
       _broadcastMatchState(match);
@@ -1673,17 +2212,32 @@ class LobbySportsMatchService extends ChangeNotifier {
           .clamp(half.top, half.bottom);
       slot.pos = Offset(rx, ry);
       slot.isWalking = (payload['w'] as num?)?.toInt() == 1;
+      final gId = payload['g']?.toString();
+      if (gId != null && gId.isNotEmpty) slot.gearId = gId;
       if ((payload['swing'] as num?)?.toInt() == 1) {
-        final isPower = (payload['power'] as num?)?.toInt() == 1;
+        final rawSk = (payload['sk'] as num?)?.toInt();
+        final skill = rawSk != null
+            ? SportsSkillType.fromCode(rawSk)
+            : ((payload['power'] as num?)?.toInt() == 1
+                ? SportsSkillType.power
+                : SportsSkillType.normal);
+        final aim = Offset(
+          ((payload['ax'] as num?)?.toDouble() ?? 0.0) / 100.0,
+          ((payload['ay'] as num?)?.toDouble() ?? 0.0) / 100.0,
+        );
+        final isPow = skill != SportsSkillType.normal;
         slot.swingTimer = 1.0;
-        slot.swingIsPower = isPower;
-        slot.swingBufferTimer = 0.14;
-        slot.swingBufferIsPower = isPower;
-        if (isPower && slot.jumpZ <= 2.0) {
+        slot.swingSkill = skill;
+        slot.swingIsPower = isPow;
+        slot.swingBufferTimer = 0.15;
+        slot.swingBufferIsPower = isPow;
+        slot.swingBufferSkill = skill;
+        slot.swingBufferAim = aim;
+        if (skill == SportsSkillType.power && slot.jumpZ <= 2.0) {
           slot.jumpVz =
-              match.sport == PlayerSportActivity.sepakTakraw ? 185.0 : 145.0;
+              match.sport == PlayerSportActivity.sepakTakraw ? 190.0 : 150.0;
         }
-        if (_attemptPlayerHit(match, slot, isPower: isPower)) {
+        if (_attemptPlayerHit(match, slot, skill: skill, aimInput: aim)) {
           slot.swingBufferTimer = 0.0;
         }
       }
@@ -1774,37 +2328,59 @@ class LobbySportsMatchService extends ChangeNotifier {
         (payload['ty'] as num?)?.toDouble() ?? match.ballTargetPos.dy,
       );
       match.ballIsPowerShot = (payload['bp'] as num?)?.toInt() == 1;
+      match.ballIsSpecialShot = (payload['bs'] as num?)?.toInt() == 1;
+      match.ballCurveAy = (payload['ca'] as num?)?.toDouble() ?? 0.0;
+      final cmRaw = payload['cm']?.toString();
+      if (cmRaw == SportsConnectionMode.localWifiLan.name) {
+        match.connectionMode = SportsConnectionMode.localWifiLan;
+      } else if (cmRaw == SportsConnectionMode.onlineCloud.name) {
+        match.connectionMode = SportsConnectionMode.onlineCloud;
+      }
       match.updatedAtMs = nowMs;
 
-      // Bug #3 + Bug P5 fix: Derive local PixelFX VFX, hit-stop, screen shake & SFX on non-host clients!
+      // Derive local PixelFX VFX, hit-stop, screen shake & SFX on non-host clients!
       if (match.rallyCount > prevRally) {
         final isPow = match.ballIsPowerShot;
+        final isSpec = match.ballIsSpecialShot;
         if (match.sport == PlayerSportActivity.badminton) {
-          LobbyAudioService.instance.playBadmintonHit(isPower: isPow);
+          LobbyAudioService.instance.playBadmintonHit(isPower: isPow || isSpec);
         } else if (match.sport == PlayerSportActivity.sepakTakraw) {
-          LobbyAudioService.instance.playSepakKick(isPower: isPow);
+          LobbyAudioService.instance.playSepakKick(isPower: isPow || isSpec);
         } else {
-          LobbyAudioService.instance.playPingPongHit(isPower: isPow);
+          LobbyAudioService.instance.playPingPongHit(isPower: isPow || isSpec);
         }
         if (isPow) {
           match.hitStopTimer = 0.052;
           match.screenShake = 5.5;
+        } else if (isSpec) {
+          match.hitStopTimer = 0.042;
+          match.screenShake = 4.0;
         }
         match.vfxList.add(
           SportsImpactVfx(
             pos: Offset(match.ballPos.dx, match.ballPos.dy - match.ballZ * 0.6),
-            color: isPow ? const Color(0xFFFACC15) : const Color(0xFF38BDF8),
-            isPower: isPow,
-            kind: isPow ? SportsVfxKind.powerHit : SportsVfxKind.hit,
+            color: isSpec
+                ? const Color(0xFF34D399)
+                : (isPow ? const Color(0xFFFACC15) : const Color(0xFF38BDF8)),
+            isPower: isPow || isSpec,
+            kind: isSpec
+                ? SportsVfxKind.specialHit
+                : (isPow ? SportsVfxKind.powerHit : SportsVfxKind.hit),
             dirX: match.ballVel.dx >= 0 ? 1.0 : -1.0,
-            label: isPow
+            label: isSpec
                 ? (match.sport == PlayerSportActivity.sepakTakraw
-                    ? 'ROLL SPIKE!'
+                    ? 'DIVE SAVE!'
                     : (match.sport == PlayerSportActivity.badminton
-                        ? 'SMASH!'
-                        : 'SPIN SHOT!'))
-                : '',
-            maxAge: isPow ? 0.54 : 0.34,
+                        ? 'NET DROP!'
+                        : 'CURVE SPIN!'))
+                : (isPow
+                    ? (match.sport == PlayerSportActivity.sepakTakraw
+                        ? 'ROLL SPIKE!'
+                        : (match.sport == PlayerSportActivity.badminton
+                            ? 'SMASH!'
+                            : 'TOPSPIN!'))
+                    : ''),
+            maxAge: (isPow || isSpec) ? 0.54 : 0.34,
           ),
         );
       }
@@ -1856,6 +2432,10 @@ class LobbySportsMatchService extends ChangeNotifier {
           if (lookStr != null && lookStr.isNotEmpty) {
             slot.look = LobbyAvatarLook.fromLookString(lookStr);
           }
+          final gId = item['g']?.toString();
+          if (gId != null && gId.isNotEmpty) {
+            slot.gearId = gId;
+          }
           // Preserve client-predicted position for local user to avoid rubber-banding!
           if (uid != _localUserId) {
             slot.pos = Offset(
@@ -1866,6 +2446,9 @@ class LobbySportsMatchService extends ChangeNotifier {
             slot.swingTimer =
                 ((item['s'] as num?)?.toDouble() ?? 0.0) / 100.0;
             slot.swingIsPower = (item['p'] as num?)?.toInt() == 1;
+            slot.swingSkill = SportsSkillType.fromCode(
+              (item['sk'] as num?)?.toInt() ?? (slot.swingIsPower ? 1 : 0),
+            );
             slot.jumpZ = (item['j'] as num?)?.toDouble() ?? 0.0;
           }
         }
@@ -1891,7 +2474,9 @@ class LobbySportsMatchService extends ChangeNotifier {
     _pendingInvites.clear();
     _localMatchSport = null;
     _pendingClientSwing = false;
-    _pendingClientPower = false;
+    _pendingClientSkill = SportsSkillType.normal;
+    _pendingClientAim = Offset.zero;
+    LobbySportsLanService.instance.resetForTesting();
     notifyListeners();
   }
 }
@@ -1996,6 +2581,7 @@ class LobbySportsCanvasPainter {
     required Map<PlayerSportActivity, SportsCourtMatchState> matches,
     required String localUserId,
     required double timeSec,
+    double cameraRotationRad = 0.0,
   }) {
     for (final match in matches.values) {
       final court = match.courtBounds;
@@ -2022,9 +2608,15 @@ class LobbySportsCanvasPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
+        final badgeCenter = Offset(court.center.dx, court.top + 14);
+        canvas.save();
+        canvas.translate(badgeCenter.dx, badgeCenter.dy);
+        if (cameraRotationRad.abs() > 0.01) {
+          canvas.rotate(-cameraRotationRad);
+        }
         final badgeRect = RRect.fromRectAndRadius(
           Rect.fromCenter(
-            center: Offset(court.center.dx, court.top + 14),
+            center: Offset.zero,
             width: lockTp.width + 14,
             height: lockTp.height + 6,
           ),
@@ -2036,11 +2628,9 @@ class LobbySportsCanvasPainter {
         );
         lockTp.paint(
           canvas,
-          Offset(
-            badgeRect.center.dx - lockTp.width / 2,
-            badgeRect.center.dy - lockTp.height / 2,
-          ),
+          Offset(-lockTp.width / 2, -lockTp.height / 2),
         );
+        canvas.restore();
       }
 
       // 2. Team Indicator Rings under each court slot (Sky Blue Team A vs Amber Gold Team B)
@@ -2049,10 +2639,15 @@ class LobbySportsCanvasPainter {
         final ringCol = slot.team == 0
             ? const Color(0xFF38BDF8)
             : const Color(0xFFFACC15);
+        canvas.save();
+        canvas.translate(slot.pos.dx, slot.pos.dy);
+        if (cameraRotationRad.abs() > 0.01) {
+          canvas.rotate(-cameraRotationRad);
+        }
         _pxFill.color = ringCol.withValues(alpha: 0.22);
         canvas.drawOval(
           Rect.fromCenter(
-            center: Offset(slot.pos.dx, slot.pos.dy + 4),
+            center: const Offset(0, 4),
             width: 30,
             height: 12,
           ),
@@ -2063,15 +2658,16 @@ class LobbySportsCanvasPainter {
           ..strokeWidth = 2.0;
         canvas.drawOval(
           Rect.fromCenter(
-            center: Offset(slot.pos.dx, slot.pos.dy + 4),
+            center: const Offset(0, 4),
             width: 30,
             height: 12,
           ),
           _pxStroke,
         );
+        canvas.restore();
       }
 
-      // 3. Bug P6 fix: Altitude-Reactive PixelFX Ground Landing Beacon!
+      // 3. Altitude-Reactive PixelFX Ground Landing Beacon!
       // Tightens its 4 pixel corner brackets inward as `ballZ -> 0` so players visually nail timing!
       if (match.phase == SportsMatchPhase.playing) {
         final tPos = match.ballTargetPos;
@@ -2079,31 +2675,37 @@ class LobbySportsCanvasPainter {
         final sy = _snap(tPos.dy);
         final altNorm = (match.ballZ / 64.0).clamp(0.0, 1.0);
         final inStrikeWindow = match.ballZ < 32.0;
-        final ramp = match.ballIsPowerShot ? _kRampPowerGold : _kRampCyan;
+        final ramp = match.ballVfxRamp ??
+            (match.ballIsPowerShot ? _kRampPowerGold : _kRampCyan);
         final pulse = 0.5 + 0.5 * math.sin(timeSec * 10.0);
         final rx = _snap(8.0 + altNorm * 10.0);
         final ry = _snap(4.0 + altNorm * 5.0);
 
-        // Soft additive center floor glow (low k so it never washes out)
+        canvas.save();
+        canvas.translate(sx, sy);
+        if (cameraRotationRad.abs() > 0.01) {
+          canvas.rotate(-cameraRotationRad);
+        }
+        // Soft additive center floor glow
         _pxGlow.color =
             ramp[2].withValues(alpha: inStrikeWindow ? 0.30 : 0.16 + pulse * 0.06);
         canvas.drawOval(
-          Rect.fromCenter(center: Offset(sx, sy), width: rx * 2, height: ry * 2),
+          Rect.fromCenter(center: Offset.zero, width: rx * 2, height: ry * 2),
           _pxGlow,
         );
 
         // Crisp 2px quantized center crosshair
         _pxFill.color = inStrikeWindow ? ramp[3] : ramp[2];
-        canvas.drawRect(Rect.fromLTWH(sx - 4, sy - 1, 8, 2), _pxFill);
-        canvas.drawRect(Rect.fromLTWH(sx - 1, sy - 3, 2, 6), _pxFill);
+        canvas.drawRect(const Rect.fromLTWH(-4, -1, 8, 2), _pxFill);
+        canvas.drawRect(const Rect.fromLTWH(-1, -3, 2, 6), _pxFill);
 
         // 4 pixel corner chevrons that tighten onto the impact point as ball descends!
         final cCol = inStrikeWindow ? const Color(0xFFFFFFFF) : ramp[2];
         final edgeCol = ramp[0];
         for (final signX in const <double>[-1.0, 1.0]) {
           for (final signY in const <double>[-1.0, 1.0]) {
-            final cx = sx + signX * rx;
-            final cy = sy + signY * ry;
+            final cx = signX * rx;
+            final cy = signY * ry;
             _pxFill.color = edgeCol;
             canvas.drawRect(Rect.fromLTWH(cx - 1, cy - 1, 4, 4), _pxFill);
             _pxFill.color = cCol;
@@ -2117,6 +2719,7 @@ class LobbySportsCanvasPainter {
             );
           }
         }
+        canvas.restore();
       }
     }
   }
@@ -2205,16 +2808,22 @@ class LobbySportsCanvasPainter {
     canvas.restore();
   }
 
-  /// Paints high-craft racket/paddle/sipa equipment + PixelFX mirrored swing arcs onto court avatars.
+  /// Paints high-craft PixelFX shop-equipped racket/paddle/sipa boots + mirrored swing arcs onto court avatars!
   static void paintCourtPlayerEquipment(
     Canvas canvas, {
     required SportsPlayerSlot slot,
     required PlayerSportActivity sport,
     required double timeSec,
+    Offset? anchorOverride,
+    double? dirOverride,
   }) {
-    final dir = slot.team == 0 ? 1.0 : -1.0;
-    final pos = Offset(slot.pos.dx, slot.pos.dy - slot.jumpZ);
+    final dir = dirOverride ?? (slot.team == 0 ? 1.0 : -1.0);
+    final pos = anchorOverride ?? Offset(slot.pos.dx, slot.pos.dy - slot.jumpZ);
     final swing = slot.swingTimer; // 1.0 -> 0.0
+    final gear = findSportsGearSpec(slot.gearId, sport);
+    final activeRamp = slot.swingSkill == SportsSkillType.power && gear.isStarter
+        ? _kRampPowerGold
+        : gear.vfxRamp;
 
     // PixelFX Act Timing: Wind-up (`1.0 -> 0.80`) pulls racket BACK, Release (`0.80 -> 0.0`) whips FORWARD!
     double actAngle(double restAngle, double windupBack, double followThrough) {
@@ -2238,8 +2847,8 @@ class LobbySportsCanvasPainter {
         dir: dir,
         swing: swing,
         isPower: slot.swingIsPower,
-        radius: slot.swingIsPower ? 24.0 : 19.0,
-        ramp: slot.swingIsPower ? _kRampPowerGold : _kRampCyan,
+        radius: slot.swingIsPower ? 25.0 : 19.0,
+        ramp: activeRamp,
         seedBase: 311 + slot.slotIndex * 53 + slot.team * 97,
       );
 
@@ -2247,20 +2856,38 @@ class LobbySportsCanvasPainter {
       canvas.translate(pivot.dx, pivot.dy);
       canvas.scale(dir, 1.0);
       canvas.rotate(swingArc);
+      if (!gear.isStarter) {
+        _pxGlow.color = gear.glowColor.withValues(alpha: 0.28);
+        canvas.drawOval(
+          Rect.fromCenter(center: const Offset(18, -18), width: 17, height: 20),
+          _pxGlow,
+        );
+      }
+      // Pixel grip & shaft
       _pxStroke
-        ..color = const Color(0xFF1E293B)
-        ..strokeWidth = 2.2;
+        ..color = gear.trimColor
+        ..strokeWidth = 2.4;
       canvas.drawLine(Offset.zero, const Offset(13, -13), _pxStroke);
       _pxStroke
-        ..color = slot.team == 0
-            ? const Color(0xFF38BDF8)
-            : const Color(0xFFFACC15)
-        ..strokeWidth = 2.0;
+        ..color = gear.secondaryColor
+        ..strokeWidth = 1.0;
+      canvas.drawLine(const Offset(3, -3), const Offset(12, -12), _pxStroke);
+      // Pixel strung racket head in equipped shop palette!
+      _pxStroke
+        ..color = gear.primaryColor
+        ..strokeWidth = 2.6;
       canvas.drawOval(
         Rect.fromCenter(center: const Offset(18, -18), width: 12, height: 15),
         _pxStroke,
       );
-      _pxFill.color = Colors.white.withValues(alpha: 0.32);
+      _pxStroke
+        ..color = gear.secondaryColor
+        ..strokeWidth = 1.3;
+      canvas.drawOval(
+        Rect.fromCenter(center: const Offset(18, -18), width: 11, height: 14),
+        _pxStroke,
+      );
+      _pxFill.color = gear.vfxRamp[3].withValues(alpha: 0.42);
       canvas.drawOval(
         Rect.fromCenter(center: const Offset(18, -18), width: 9, height: 12),
         _pxFill,
@@ -2277,8 +2904,8 @@ class LobbySportsCanvasPainter {
         dir: dir,
         swing: swing,
         isPower: slot.swingIsPower,
-        radius: slot.swingIsPower ? 18.0 : 14.0,
-        ramp: slot.swingIsPower ? _kRampPowerGold : _kRampCrimson,
+        radius: slot.swingIsPower ? 19.0 : 14.0,
+        ramp: activeRamp,
         seedBase: 613 + slot.slotIndex * 41 + slot.team * 89,
       );
 
@@ -2286,17 +2913,37 @@ class LobbySportsCanvasPainter {
       canvas.translate(pivot.dx, pivot.dy);
       canvas.scale(dir, 1.0);
       canvas.rotate(sweep);
-      _pxFill.color = const Color(0xFFD97706);
-      canvas.drawRect(const Rect.fromLTWH(-1.5, -1, 3, 6.5), _pxFill);
-      _pxFill.color =
-          slot.team == 0 ? const Color(0xFFEF4444) : const Color(0xFF0F172A);
-      canvas.drawCircle(const Offset(0, -6), 5.2, _pxFill);
+      if (!gear.isStarter) {
+        _pxGlow.color = gear.glowColor.withValues(alpha: 0.30);
+        canvas.drawCircle(const Offset(0, -6), 8.2, _pxGlow);
+      }
+      _pxFill.color = gear.trimColor;
+      canvas.drawRect(const Rect.fromLTWH(-1.6, -1, 3.2, 6.5), _pxFill);
+      _pxFill.color = gear.primaryColor;
+      canvas.drawCircle(const Offset(0, -6), 5.5, _pxFill);
+      _pxFill.color = gear.secondaryColor;
+      canvas.drawRect(const Rect.fromLTWH(-3, -9, 6, 2), _pxFill);
       _pxStroke
-        ..color = Colors.white.withValues(alpha: 0.85)
+        ..color = gear.vfxRamp[3].withValues(alpha: 0.90)
         ..strokeWidth = 1.2;
-      canvas.drawCircle(const Offset(0, -6), 5.2, _pxStroke);
+      canvas.drawCircle(const Offset(0, -6), 5.5, _pxStroke);
       canvas.restore();
     } else if (sport == PlayerSportActivity.sepakTakraw) {
+      // Glowing PixelFX Sipa Boots / Striker Ankle Wraps on avatar's feet!
+      if (!gear.isStarter) {
+        _pxGlow.color = gear.glowColor.withValues(alpha: 0.28);
+        canvas.drawRect(
+          Rect.fromCenter(center: Offset(pos.dx, pos.dy - 2), width: 20, height: 8),
+          _pxGlow,
+        );
+      }
+      _pxFill.color = gear.primaryColor;
+      canvas.drawRect(Rect.fromLTWH(pos.dx - 7, pos.dy - 4, 6, 4), _pxFill);
+      canvas.drawRect(Rect.fromLTWH(pos.dx + 1, pos.dy - 4, 6, 4), _pxFill);
+      _pxFill.color = gear.secondaryColor;
+      canvas.drawRect(Rect.fromLTWH(pos.dx - 7, pos.dy - 5, 6, 2), _pxFill);
+      canvas.drawRect(Rect.fromLTWH(pos.dx + 1, pos.dy - 5, 6, 2), _pxFill);
+
       // Acrobatic sipa / sunback bicycle kick PixelFX slash crescent!
       _paintPixelSwingSlash(
         canvas,
@@ -2304,8 +2951,8 @@ class LobbySportsCanvasPainter {
         dir: dir,
         swing: swing,
         isPower: slot.swingIsPower,
-        radius: slot.swingIsPower ? 24.0 : 17.0,
-        ramp: slot.swingIsPower ? _kRampPowerGold : _kRampCyan,
+        radius: slot.swingIsPower ? 25.0 : 18.0,
+        ramp: activeRamp,
         seedBase: 907 + slot.slotIndex * 67 + slot.team * 101,
       );
     }
@@ -2317,7 +2964,14 @@ class LobbySportsCanvasPainter {
     Canvas canvas, {
     required Map<PlayerSportActivity, SportsCourtMatchState> matches,
     required double timeSec,
+    double cameraRotationRad = 0.0,
   }) {
+    // World-space unit vector corresponding to Screen UP (`(0, -1)` under `cameraRotationRad`)!
+    final worldUp = Offset(
+      -math.sin(cameraRotationRad),
+      -math.cos(cameraRotationRad),
+    );
+
     for (final match in matches.values) {
       if (match.phase == SportsMatchPhase.playing ||
           match.phase == SportsMatchPhase.countdown ||
@@ -2325,34 +2979,43 @@ class LobbySportsCanvasPainter {
         final bx = match.ballPos.dx;
         final by = match.ballPos.dy;
         final bz = match.ballZ;
-        final visualPos = Offset(bx, by - bz * 0.65);
+        final visualPos = match.ballPos + worldUp * (bz * 0.65);
 
         // 1. Grounded projectile shadow (scales cleanly with altitude!)
         final shadowScale = (1.0 - bz / 140.0).clamp(0.45, 1.0);
+        canvas.save();
+        canvas.translate(bx, by);
+        if (cameraRotationRad.abs() > 0.01) {
+          canvas.rotate(-cameraRotationRad);
+        }
         _pxFill.color = Colors.black.withValues(alpha: 0.30 * shadowScale);
         canvas.drawOval(
           Rect.fromCenter(
-            center: Offset(bx, by + 2),
+            center: const Offset(0, 2),
             width: 12 * shadowScale,
             height: 5.5 * shadowScale,
           ),
           _pxFill,
         );
+        canvas.restore();
 
-        // 2. Bug P4 fix: PixelFX Stepped Motion Wake & Power-Shot Comet Trail!
-        if (match.ballTrail.length >= 2) {
-          final isPow = match.ballIsPowerShot;
-          final ramp = isPow
-              ? _kRampPowerGold
-              : (match.sport == PlayerSportActivity.sepakTakraw
+        // 2. PixelFX Stepped Motion Wake & Power/Gear Comet Trail!
+        final trail3d = match.ballTrail3d;
+        if (trail3d.length >= 2) {
+          final isPow = match.ballIsPowerShot || match.ballIsSpecialShot;
+          final ramp = match.ballVfxRamp ??
+              (isPow
                   ? _kRampPowerGold
-                  : (match.sport == PlayerSportActivity.badminton
-                      ? _kRampCyan
-                      : _kRampCrimson));
-          final count = match.ballTrail.length;
+                  : (match.sport == PlayerSportActivity.sepakTakraw
+                      ? _kRampPowerGold
+                      : (match.sport == PlayerSportActivity.badminton
+                          ? _kRampCyan
+                          : _kRampCrimson)));
+          final count = trail3d.length;
           for (var i = 0; i < count; i++) {
             final frac = (i + 1) / count;
-            final pt = match.ballTrail[i];
+            final entry = trail3d[i];
+            final pt = entry.pos + worldUp * (entry.z * 0.65);
             final sz = isPow
                 ? (frac > 0.7 ? 6.0 : (frac > 0.35 ? 4.0 : 2.0))
                 : (frac > 0.6 ? 4.0 : 2.0);
@@ -2369,7 +3032,6 @@ class LobbySportsCanvasPainter {
               glowColor: isPow ? ramp[2] : null,
               glowAlpha: isPow ? frac * 0.30 : 0.0,
             );
-            // Blazing pixel embers trailing off Power Smashes / Spikes / Spin Shots!
             if (isPow && i > 1) {
               final jx =
                   (PixelFxRng.hash2d(i, (timeSec * 30).floor(), 401) - 0.5) * 9.0;
@@ -2387,9 +3049,13 @@ class LobbySportsCanvasPainter {
           }
         }
 
-        // Additive power aura directly behind blazing projectile
-        if (match.ballIsPowerShot) {
-          _pxGlow.color = const Color(0xFFFACC15).withValues(alpha: 0.34);
+        // Additive power/special aura directly behind blazing projectile
+        if (match.ballIsPowerShot || match.ballIsSpecialShot) {
+          final auraCol = match.ballVfxRamp?[2] ??
+              (match.ballIsSpecialShot
+                  ? const Color(0xFF34D399)
+                  : const Color(0xFFFACC15));
+          _pxGlow.color = auraCol.withValues(alpha: 0.34);
           canvas.drawRect(
             Rect.fromCenter(center: visualPos, width: 16, height: 16),
             _pxGlow,
@@ -2416,7 +3082,7 @@ class LobbySportsCanvasPainter {
         } else if (match.sport == PlayerSportActivity.badminton) {
           final heading = match.ballVel.distanceSquared > 4.0
               ? math.atan2(
-                  match.ballVel.dy - match.ballVz * 0.45,
+                  match.ballVel.dy,
                   match.ballVel.dx,
                 )
               : 0.0;
@@ -2449,12 +3115,16 @@ class LobbySportsCanvasPainter {
         }
       }
 
-      // 4. Bug P1 + P5 + P6 + P7 fix: Full PixelFX Impact Bursts, Floor Shockwaves, Dust & Confetti!
+      // 4. Full PixelFX Impact Bursts, Floor Shockwaves, Dash Trails, Dust & Confetti!
       for (final vfx in match.vfxList) {
-        _paintPixelVfxBurst(canvas, vfx);
+        _paintPixelVfxBurst(
+          canvas,
+          vfx,
+          cameraRotationRad: cameraRotationRad,
+        );
       }
 
-      // 5. Crisp Center-Court Pop-In Banner during Countdown / Point Scored / Victory!
+      // 5. Crisp Center-Court Pop-In Banner (always counter-rotated upright in Vertical Match View!)
       if ((match.phase == SportsMatchPhase.countdown ||
               match.phase == SportsMatchPhase.pointScored ||
               match.phase == SportsMatchPhase.finished) &&
@@ -2472,9 +3142,14 @@ class LobbySportsCanvasPainter {
           ),
           textDirection: TextDirection.ltr,
         )..layout();
+        canvas.save();
+        canvas.translate(center.dx, center.dy);
+        if (cameraRotationRad.abs() > 0.01) {
+          canvas.rotate(-cameraRotationRad);
+        }
         final pill = RRect.fromRectAndRadius(
           Rect.fromCenter(
-            center: Offset(center.dx, center.dy - 24),
+            center: const Offset(0, -18),
             width: bannerTp.width + 24,
             height: bannerTp.height + 10,
           ),
@@ -2498,6 +3173,7 @@ class LobbySportsCanvasPainter {
             pill.center.dy - bannerTp.height / 2,
           ),
         );
+        canvas.restore();
       }
     }
   }
@@ -2505,11 +3181,35 @@ class LobbySportsCanvasPainter {
   /// Renders a single deterministic `patch-gg/pixelfx` VFX burst (`2px` pixel grid,
   /// 1-2 frame white hero flash, `easeOutQuart` expansion, hard ramp steps, Bayer 4×4
   /// dither fade-out, and `BlendMode.plus` light buffer).
-  static void _paintPixelVfxBurst(Canvas canvas, SportsImpactVfx vfx) {
+  static void _paintPixelVfxBurst(
+    Canvas canvas,
+    SportsImpactVfx vfx, {
+    double cameraRotationRad = 0.0,
+  }) {
     final t = vfx.progress;
     final eased = _easeOutQuart(t);
     final fade = (1.0 - t).clamp(0.0, 1.0);
     final rng = PixelFxRng(vfx.seed);
+
+    if (vfx.kind == SportsVfxKind.dashTrail) {
+      final ramp = vfx.customRamp ?? _kRampCyan;
+      for (var i = 0; i < 6; i++) {
+        final offsetX = rng.range(-12.0, 12.0) - vfx.dirX * eased * 18.0;
+        final offsetY = rng.range(-12.0, 12.0);
+        final sz = fade > 0.5 ? 4.0 : 2.0;
+        _drawPx(
+          canvas,
+          vfx.pos.dx + offsetX,
+          vfx.pos.dy + offsetY,
+          sz,
+          i.isEven ? ramp[2] : ramp[3],
+          dither: fade * 0.9,
+          glowColor: ramp[2],
+          glowAlpha: 0.22 * fade,
+        );
+      }
+      return;
+    }
 
     if (vfx.kind == SportsVfxKind.jumpDust || vfx.kind == SportsVfxKind.landDust) {
       // PixelFX Floor Dust Puffs: lit on top-left, shaded on bottom-right, expanding horizontally
@@ -2522,7 +3222,6 @@ class LobbySportsCanvasPainter {
         final sz = (fade > 0.5 ? 4.0 : 2.0);
         final px = _snap(vfx.pos.dx + spreadX - sz * 0.5);
         final py = _snap(vfx.pos.dy + liftY - sz * 0.5);
-        // Translucent dust volume (not harsh checkerboard!)
         _pxFill.color = _kRampDust[0].withValues(alpha: fade * 0.45);
         canvas.drawRect(Rect.fromLTWH(px, py + 1, sz, sz), _pxFill);
         _pxFill.color = _kRampDust[2].withValues(alpha: fade * 0.72);
@@ -2556,14 +3255,15 @@ class LobbySportsCanvasPainter {
       return;
     }
 
-    // Select hard 4-step PixelFX palette ramp
+    // Select hard 4-step PixelFX palette ramp (prefer equipped Shop Gear ramp!)
     final isGroundPlane = vfx.kind == SportsVfxKind.tableBounce ||
         vfx.kind == SportsVfxKind.pointScored;
-    final ramp = vfx.kind == SportsVfxKind.powerHit ||
-            (vfx.kind == SportsVfxKind.pointScored &&
-                vfx.color == const Color(0xFFFACC15))
-        ? _kRampPowerGold
-        : (vfx.kind == SportsVfxKind.tableBounce ? _kRampDust : _kRampCyan);
+    final ramp = vfx.customRamp ??
+        (vfx.kind == SportsVfxKind.powerHit ||
+                (vfx.kind == SportsVfxKind.pointScored &&
+                    vfx.color == const Color(0xFFFACC15))
+            ? _kRampPowerGold
+            : (vfx.kind == SportsVfxKind.tableBounce ? _kRampDust : _kRampCyan));
 
     final cx = _snap(vfx.pos.dx);
     final cy = _snap(vfx.pos.dy);
@@ -2581,7 +3281,6 @@ class LobbySportsCanvasPainter {
         _pxGlow,
       );
       _pxFill.color = const Color(0xFFFFFFFF);
-      // Crisp pixel cross starburst
       canvas.drawRect(
         Rect.fromCenter(center: Offset(cx, cy), width: flashSpan * 2.0, height: 2.0),
         _pxFill,
@@ -2613,7 +3312,6 @@ class LobbySportsCanvasPainter {
       final px = _snap(cx + math.cos(ang) * rx);
       final py = _snap(cy + math.sin(ang) * ry);
       if (!_bayerPass(px, py, fade * 1.1)) continue;
-      // Dark edge step + bright pixel core (never flat/washed out!)
       _pxFill.color = ramp[0];
       canvas.drawRect(Rect.fromLTWH(px, py + 2, 2, 2), _pxFill);
       _pxFill.color = ringCol;
@@ -2652,7 +3350,7 @@ class LobbySportsCanvasPainter {
       );
     }
 
-    // 4. Crisp Floating Impact Callout (`SMASH!`, `ROLL SPIKE!`, `SPIN SHOT!`, `SET!`, `POINT!`)
+    // 4. Crisp Floating Impact Callout (always counter-rotated upright in Vertical Match View!)
     if (vfx.label.isNotEmpty) {
       final popScale = t < 0.15 ? (0.75 + (t / 0.15) * 0.35) : 1.0;
       final tp = TextPainter(
@@ -2675,13 +3373,19 @@ class LobbySportsCanvasPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
+      canvas.save();
+      canvas.translate(cx, cy);
+      if (cameraRotationRad.abs() > 0.01) {
+        canvas.rotate(-cameraRotationRad);
+      }
       tp.paint(
         canvas,
         Offset(
-          cx - tp.width / 2,
-          cy - 18 - eased * 24 - tp.height / 2,
+          -tp.width / 2,
+          -18 - eased * 24 - tp.height / 2,
         ),
       );
+      canvas.restore();
     }
   }
 }

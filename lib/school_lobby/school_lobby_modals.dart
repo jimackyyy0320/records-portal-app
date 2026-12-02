@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -16,6 +17,8 @@ import 'lobby_data_service.dart';
 import 'lobby_moderation_service.dart';
 import 'lobby_presence_service.dart';
 import 'lobby_sports_engine.dart';
+import 'lobby_sports_gear.dart';
+import 'lobby_sports_lan_service.dart';
 import 'school_lobby_atmosphere.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
@@ -5740,7 +5743,7 @@ class _OnlinePlayersDirectorySheetState
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  SPORTS COMPLEX CASUAL P2P MATCH SETUP & INVITE MODAL
-//  (Badminton 1v1/2v2, Table Tennis 1v1, Sepak Takraw 3v3 + Court Lock)
+//  (Local Wi-Fi / Hotspot Zero-Lag LAN + Online Multiplayer + PixelFX Gear!)
 // ═══════════════════════════════════════════════════════════════════════════
 
 Future<void> showSportsMatchSetupModal({
@@ -5749,6 +5752,7 @@ Future<void> showSportsMatchSetupModal({
   required String localNickname,
   required LobbyAvatarLook localLook,
   PlayerSportActivity? initialSport,
+  VoidCallback? onOpenGearShop,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -5759,6 +5763,7 @@ Future<void> showSportsMatchSetupModal({
       localNickname: localNickname,
       localLook: localLook,
       initialSport: initialSport,
+      onOpenGearShop: onOpenGearShop,
     ),
   );
 }
@@ -5768,12 +5773,14 @@ class _SportsMatchSetupSheet extends StatefulWidget {
   final String localNickname;
   final LobbyAvatarLook localLook;
   final PlayerSportActivity? initialSport;
+  final VoidCallback? onOpenGearShop;
 
   const _SportsMatchSetupSheet({
     required this.localUserId,
     required this.localNickname,
     required this.localLook,
     this.initialSport,
+    this.onOpenGearShop,
   });
 
   @override
@@ -5782,7 +5789,10 @@ class _SportsMatchSetupSheet extends StatefulWidget {
 
 class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
   late SportsMatchMode _selectedMode;
+  SportsConnectionMode _connectionMode = SportsConnectionMode.localWifiLan;
+  final TextEditingController _lanIpController = TextEditingController();
   final Set<String> _sentInviteKeys = <String>{};
+  bool _joiningLan = false;
 
   @override
   void initState() {
@@ -5800,37 +5810,92 @@ class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
         _selectedMode = SportsMatchMode.badminton1v1;
         break;
     }
+    _connectionMode = LobbySportsMatchService.instance.preferredConnectionMode;
+    unawaited(LobbySportsLanService.instance.startDiscoveryListener());
+  }
+
+  @override
+  void dispose() {
+    _lanIpController.dispose();
+    LobbySportsLanService.instance.stopDiscoveryListener();
+    super.dispose();
+  }
+
+  Future<void> _connectManualLanIp() async {
+    final rawIp = _lanIpController.text.trim();
+    if (rawIp.isEmpty || _joiningLan) return;
+    setState(() => _joiningLan = true);
+    final ok = await LobbySportsMatchService.instance.joinLanHostByIp(
+      hostIp: rawIp,
+      mode: _selectedMode,
+      userId: widget.localUserId,
+      nickname: widget.localNickname,
+      look: widget.localLook,
+    );
+    if (!mounted) return;
+    setState(() => _joiningLan = false);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            LobbySportsLanService.instance.statusError ??
+                'Could not reach $rawIp — check that both phones are on the SAME Wi-Fi or Hotspot.',
+          ),
+          backgroundColor: const Color(0xFF991B1B),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return ListenableBuilder(
       listenable: Listenable.merge([
         LobbySportsMatchService.instance,
+        LobbySportsLanService.instance,
         LobbyPresenceService.instance,
+        LobbyDataService.instance,
       ]),
       builder: (context, _) {
         final sports = LobbySportsMatchService.instance;
+        final lan = LobbySportsLanService.instance;
         final activeMatch = sports.localActiveMatch;
         final isHost = sports.isLocalHost;
+        final isLanMode =
+            (activeMatch?.connectionMode ?? _connectionMode) ==
+                SportsConnectionMode.localWifiLan;
+        final nearbyLanHosts = lan.discoveredHosts
+            .where((b) => b.hostUserId != widget.localUserId)
+            .toList();
         final complexPeers = LobbyPresenceService.instance
             .playersForRoom(LobbyRoomId.sportsComplex);
         final otherPeers = LobbyPresenceService.instance.allRemotePlayers
             .where((p) => p.room != LobbyRoomId.sportsComplex)
             .toList();
+        final activeSport = activeMatch?.sport ?? _selectedMode.sport;
+        final equippedGear = findSportsGearSpec(
+          LobbyDataService.instance.progress.sportsGear
+              .gearIdForSport(activeSport),
+          activeSport,
+        );
 
         return Container(
           key: const ValueKey('sports_match_setup_sheet'),
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.88,
+            maxHeight: MediaQuery.of(context).size.height * 0.90,
           ),
-          margin: const EdgeInsets.fromLTRB(12, 20, 12, 14),
-          padding: const EdgeInsets.all(18),
+          margin: EdgeInsets.fromLTRB(12, 16, 12, 12 + bottomInset),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: const Color(0xFF0F172A),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: const Color(0xFF38BDF8).withValues(alpha: 0.78),
+              color: (isLanMode
+                      ? const Color(0xFF10B981)
+                      : const Color(0xFF38BDF8))
+                  .withValues(alpha: 0.80),
               width: 1.6,
             ),
           ),
@@ -5839,6 +5904,7 @@ class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // HEADER
                 Row(
                   children: [
                     Text(
@@ -5853,25 +5919,47 @@ class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
                           Text(
                             activeMatch != null
                                 ? '${activeMatch.mode.label} Lobby'
-                                : 'Sports Complex • Casual P2P Play',
+                                : 'Sports Complex • Casual Play',
                             style: GoogleFonts.outfit(
                               color: Colors.white,
-                              fontSize: 17,
+                              fontSize: 16.5,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                           Text(
                             activeMatch != null
-                                ? 'Invite classmates to join your court, or start now with Campus Bots!'
-                                : 'Pick a sport & format — occupied courts stay locked automatically.',
+                                ? (isLanMode
+                                    ? '📶 Direct Local Wi-Fi / Hotspot Host (Zero Lag • 0 XP)'
+                                    : '🌐 Online Multiplayer Match (Casual Fun • 0 XP)')
+                                : 'Vertical Court View • Zero EXP casual matches',
                             style: GoogleFonts.inter(
                               color: Colors.white70,
-                              fontSize: 11.5,
+                              fontSize: 11,
                             ),
                           ),
                         ],
                       ),
                     ),
+                    if (widget.onOpenGearShop != null)
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFFFACC15),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                        ),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          widget.onOpenGearShop?.call();
+                        },
+                        icon: const Text('🏸', style: TextStyle(fontSize: 14)),
+                        label: Text(
+                          'Gear',
+                          style: GoogleFonts.outfit(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.close_rounded,
@@ -5879,9 +5967,227 @@ class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
+
+                // EQUIPPED PIXELFX GEAR STRIP
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E293B),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: equippedGear.secondaryColor.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      PixelFxSportsGearThumbnail(
+                        spec: equippedGear,
+                        size: 32,
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Equipped: ${equippedGear.name}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              equippedGear.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                color: Colors.white60,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
 
                 if (activeMatch == null) ...[
+                  // 2-TAB CONNECTION MODE SWITCH: Local Wi-Fi/Hotspot LAN (Zero Lag) vs Online Multiplayer
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          key: const ValueKey('sports_mode_lan_tab'),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _connectionMode =
+                                  SportsConnectionMode.localWifiLan;
+                            });
+                            sports.setPreferredConnectionMode(
+                              SportsConnectionMode.localWifiLan,
+                            );
+                            unawaited(lan.startDiscoveryListener());
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: isLanMode
+                                  ? const Color(0xFF10B981)
+                                  : const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isLanMode
+                                    ? const Color(0xFF6EE7B7)
+                                    : Colors.white12,
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Text(
+                                  '📶 Local Wi-Fi / Hotspot',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.outfit(
+                                    color:
+                                        isLanMode ? Colors.black : Colors.white,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                Text(
+                                  'Zero Lag • Same Network',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.inter(
+                                    color: isLanMode
+                                        ? Colors.black87
+                                        : Colors.white60,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: InkWell(
+                          key: const ValueKey('sports_mode_online_tab'),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _connectionMode =
+                                  SportsConnectionMode.onlineCloud;
+                            });
+                            sports.setPreferredConnectionMode(
+                              SportsConnectionMode.onlineCloud,
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: !isLanMode
+                                  ? const Color(0xFF38BDF8)
+                                  : const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: !isLanMode
+                                    ? const Color(0xFFBAE6FD)
+                                    : Colors.white12,
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Text(
+                                  '🌐 Online Multiplayer',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.outfit(
+                                    color: !isLanMode
+                                        ? Colors.black
+                                        : Colors.white,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                Text(
+                                  'Play Across Networks',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.inter(
+                                    color: !isLanMode
+                                        ? Colors.black87
+                                        : Colors.white60,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // CLEAR STUDENT WIFI / HOTSPOT PROMPT BANNER
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 11, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: (isLanMode
+                              ? const Color(0xFF064E3B)
+                              : const Color(0xFF0C4A6E))
+                          .withValues(alpha: 0.62),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isLanMode
+                            ? const Color(0xFF34D399)
+                            : const Color(0xFF38BDF8),
+                        width: 1.1,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          isLanMode
+                              ? Icons.wifi_tethering_rounded
+                              : Icons.public_rounded,
+                          color: isLanMode
+                              ? const Color(0xFF6EE7B7)
+                              : const Color(0xFF7DD3FC),
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            isLanMode
+                                ? 'Connect all players to the SAME Wi-Fi or Mobile Hotspot before starting for smooth, lag-free controls!'
+                                : 'Play online with classmates on different networks via campus cloud sync!',
+                            style: GoogleFonts.inter(
+                              color: Colors.white.withValues(alpha: 0.94),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
                   // Mode Selection Cards (Badminton 1v1, Badminton 2v2, Table Tennis 1v1, Sepak Takraw 3v3)
                   LayoutBuilder(
                     builder: (lbCtx, box) {
@@ -5988,13 +6294,17 @@ class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
                       );
                     },
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
+
+                  // HOST COURT PRIMARY CTA
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       key: const ValueKey('sports_host_court_button'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF10B981),
+                        backgroundColor: isLanMode
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFF0284C7),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 13),
                         shape: RoundedRectangleBorder(
@@ -6013,19 +6323,290 @@ class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
                                 hostUserId: widget.localUserId,
                                 hostNickname: widget.localNickname,
                                 hostLook: widget.localLook,
+                                connectionMode: _connectionMode,
                               );
                             },
-                      icon: const Icon(Icons.sports_rounded, size: 19),
+                      icon: Icon(
+                        isLanMode
+                            ? Icons.wifi_tethering_rounded
+                            : Icons.public_rounded,
+                        size: 19,
+                      ),
                       label: Text(
-                        'Reserve Court & Invite Classmates (${_selectedMode.label})',
+                        isLanMode
+                            ? 'Host Local Wi-Fi Court (${_selectedMode.label})'
+                            : 'Host Online Court & Invite (${_selectedMode.label})',
                         style: GoogleFonts.outfit(
                           fontWeight: FontWeight.w800,
-                          fontSize: 13,
+                          fontSize: 12.5,
                         ),
                       ),
                     ),
                   ),
+
+                  // LOCAL WI-FI / HOTSPOT DISCOVERED HOSTS + MANUAL IP JOIN PANEL
+                  if (isLanMode) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Text(
+                          'NEARBY WI-FI / HOTSPOT COURTS',
+                          style: GoogleFonts.outfit(
+                            color: const Color(0xFF6EE7B7),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.9,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (lan.localIpAddress.isNotEmpty)
+                          Text(
+                            'Your IP: ${lan.localIpAddress}',
+                            style: GoogleFonts.jetBrainsMono(
+                              color: Colors.white54,
+                              fontSize: 10,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (nearbyLanHosts.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white10),
+                        ),
+                        child: Text(
+                          'Scanning same Wi-Fi / Hotspot for hosted courts... Or enter a classmate\'s Host IP below.',
+                          style: GoogleFonts.inter(
+                            color: Colors.white60,
+                            fontSize: 11,
+                          ),
+                        ),
+                      )
+                    else
+                      Column(
+                        children: nearbyLanHosts.map((beacon) {
+                          final bMode =
+                              SportsMatchMode.fromName(beacon.modeName);
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Text(bMode.emoji,
+                                    style: const TextStyle(fontSize: 17)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${beacon.hostNickname} • ${bMode.label}',
+                                        style: GoogleFonts.outfit(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      Text(
+                                        '📶 ${beacon.hostIp} • ${beacon.humanCount}/${beacon.maxPlayers} players',
+                                        style: GoogleFonts.inter(
+                                          color: const Color(0xFF6EE7B7),
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF10B981),
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 11, vertical: 6),
+                                    minimumSize: Size.zero,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    HapticFeedback.mediumImpact();
+                                    sports.joinLanHostBeacon(
+                                      beacon,
+                                      userId: widget.localUserId,
+                                      nickname: widget.localNickname,
+                                      look: widget.localLook,
+                                    );
+                                  },
+                                  child: Text(
+                                    'Join LAN',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('sports_lan_ip_field'),
+                            controller: _lanIpController,
+                            style: GoogleFonts.jetBrainsMono(
+                              color: Colors.white,
+                              fontSize: 12,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: 'Host IP (e.g. 192.168.43.1)',
+                              hintStyle: GoogleFonts.inter(
+                                color: Colors.white38,
+                                fontSize: 11.5,
+                              ),
+                              filled: true,
+                              fillColor: const Color(0xFF1E293B),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 10,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide:
+                                    const BorderSide(color: Colors.white12),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide:
+                                    const BorderSide(color: Colors.white12),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          key: const ValueKey('sports_lan_connect_ip_button'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF334155),
+                            foregroundColor: const Color(0xFF6EE7B7),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: _joiningLan ? null : _connectManualLanIp,
+                          child: Text(
+                            _joiningLan ? '...' : 'Join IP',
+                            style: GoogleFonts.outfit(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ] else ...[
+                  // ACTIVE LOBBY: LOCAL WI-FI / HOTSPOT HOST IP CARD (when hosting LAN)
+                  if (isLanMode && isHost) ...[
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF064E3B).withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFF34D399),
+                          width: 1.3,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.wifi_tethering_rounded,
+                            color: Color(0xFF6EE7B7),
+                            size: 22,
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'LOCAL WI-FI / HOTSPOT HOST READY',
+                                  style: GoogleFonts.outfit(
+                                    color: const Color(0xFF6EE7B7),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                Text(
+                                  'Host IP: ${lan.localIpAddress.isNotEmpty ? lan.localIpAddress : 'Same Wi-Fi/Hotspot'}',
+                                  style: GoogleFonts.jetBrainsMono(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  'Ask classmates on the SAME Wi-Fi or Mobile Hotspot to tap Join LAN!',
+                                  style: GoogleFonts.inter(
+                                    color: Colors.white70,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (lan.localIpAddress.isNotEmpty)
+                            IconButton(
+                              tooltip: 'Copy Host IP',
+                              onPressed: () {
+                                Clipboard.setData(
+                                  ClipboardData(text: lan.localIpAddress),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      '📋 Copied Host IP ${lan.localIpAddress}!',
+                                    ),
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.copy_rounded,
+                                color: Color(0xFF6EE7B7),
+                                size: 18,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+
                   // ACTIVE LOBBY ROSTER (Team A vs Team B)
                   Row(
                     children: [
@@ -6052,157 +6633,162 @@ class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
                   ),
                   const SizedBox(height: 12),
 
-                  // INVITE ONLINE CLASSMATES PANEL
+                  // INVITE ONLINE CLASSMATES PANEL (Online Multiplayer mode!)
                   if (isHost) ...[
-                    Row(
-                      children: [
-                        Text(
-                          'INVITE ONLINE CLASSMATES',
-                          style: GoogleFonts.outfit(
-                            color: const Color(0xFF94A3B8),
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.0,
+                    if (!isLanMode) ...[
+                      Row(
+                        children: [
+                          Text(
+                            'INVITE ONLINE CLASSMATES',
+                            style: GoogleFonts.outfit(
+                              color: const Color(0xFF94A3B8),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                            ),
                           ),
-                        ),
-                        const Spacer(),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            foregroundColor: const Color(0xFFFACC15),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                          ),
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            sports.sendInvite(targetUserId: null);
-                            setState(() => _sentInviteKeys.add('ALL'));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  '📣 Sent open ${activeMatch.mode.label} invite to everyone in the Sports Complex!',
+                          const Spacer(),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: const Color(0xFFFACC15),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                            ),
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              sports.sendInvite(targetUserId: null);
+                              setState(() => _sentInviteKeys.add('ALL'));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    '📣 Sent open ${activeMatch.mode.label} invite to everyone in the Sports Complex!',
+                                  ),
+                                  behavior: SnackBarBehavior.floating,
+                                  duration: const Duration(seconds: 2),
                                 ),
-                                behavior: SnackBarBehavior.floating,
-                                duration: const Duration(seconds: 2),
+                              );
+                            },
+                            icon:
+                                const Icon(Icons.campaign_rounded, size: 16),
+                            label: Text(
+                              _sentInviteKeys.contains('ALL')
+                                  ? 'Invited Room ✓'
+                                  : 'Invite All Here',
+                              style: GoogleFonts.outfit(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      if (complexPeers.isEmpty && otherPeers.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(11),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1E293B),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.white10),
+                          ),
+                          child: Text(
+                            'No other classmates online right now — tap Start Match below to play immediately with Campus Bots!',
+                            style: GoogleFonts.inter(
+                              color: Colors.white60,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        )
+                      else
+                        Column(
+                          children: [...complexPeers, ...otherPeers]
+                              .take(6)
+                              .map((rp) {
+                            final alreadyIn =
+                                activeMatch.containsUser(rp.userId);
+                            final invited =
+                                _sentInviteKeys.contains(rp.userId);
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1E293B),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.white12),
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(rp.room.iconEmoji,
+                                      style: const TextStyle(fontSize: 15)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          rp.nickname,
+                                          style: GoogleFonts.outfit(
+                                            color: Colors.white,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        Text(
+                                          rp.room == LobbyRoomId.sportsComplex
+                                              ? '🟢 In Sports Complex'
+                                              : 'In ${rp.room.shortLabel}',
+                                          style: GoogleFonts.inter(
+                                            color: Colors.white60,
+                                            fontSize: 10,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: alreadyIn
+                                          ? const Color(0xFF065F46)
+                                          : (invited
+                                              ? const Color(0xFF334155)
+                                              : const Color(0xFF0284C7)),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 11, vertical: 6),
+                                      minimumSize: Size.zero,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(99),
+                                      ),
+                                    ),
+                                    onPressed: alreadyIn
+                                        ? null
+                                        : () {
+                                            HapticFeedback.selectionClick();
+                                            sports.sendInvite(
+                                                targetUserId: rp.userId);
+                                            setState(() => _sentInviteKeys
+                                                .add(rp.userId));
+                                          },
+                                    child: Text(
+                                      alreadyIn
+                                          ? 'Joined ✓'
+                                          : (invited ? 'Sent ✓' : 'Invite'),
+                                      style: GoogleFonts.outfit(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             );
-                          },
-                          icon: const Icon(Icons.campaign_rounded, size: 16),
-                          label: Text(
-                            _sentInviteKeys.contains('ALL')
-                                ? 'Invited Room ✓'
-                                : 'Invite All Here',
-                            style: GoogleFonts.outfit(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
+                          }).toList(),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    if (complexPeers.isEmpty && otherPeers.isEmpty)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(11),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E293B),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.white10),
-                        ),
-                        child: Text(
-                          'No other classmates online right now — tap Start Match below to play immediately with Campus Bots!',
-                          style: GoogleFonts.inter(
-                            color: Colors.white60,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      )
-                    else
-                      Column(
-                        children: [...complexPeers, ...otherPeers]
-                            .take(6)
-                            .map((rp) {
-                          final alreadyIn = activeMatch.containsUser(rp.userId);
-                          final invited = _sentInviteKeys.contains(rp.userId);
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 6),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF1E293B),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.white12),
-                            ),
-                            child: Row(
-                              children: [
-                                Text(rp.room.iconEmoji,
-                                    style: const TextStyle(fontSize: 15)),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        rp.nickname,
-                                        style: GoogleFonts.outfit(
-                                          color: Colors.white,
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      Text(
-                                        rp.room == LobbyRoomId.sportsComplex
-                                            ? '🟢 In Sports Complex'
-                                            : 'In ${rp.room.shortLabel}',
-                                        style: GoogleFonts.inter(
-                                          color: Colors.white60,
-                                          fontSize: 10,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: alreadyIn
-                                        ? const Color(0xFF065F46)
-                                        : (invited
-                                            ? const Color(0xFF334155)
-                                            : const Color(0xFF0284C7)),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 11, vertical: 6),
-                                    minimumSize: Size.zero,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                  ),
-                                  onPressed: alreadyIn
-                                      ? null
-                                      : () {
-                                          HapticFeedback.selectionClick();
-                                          sports.sendInvite(
-                                              targetUserId: rp.userId);
-                                          setState(() =>
-                                              _sentInviteKeys.add(rp.userId));
-                                        },
-                                  child: Text(
-                                    alreadyIn
-                                        ? 'Joined ✓'
-                                        : (invited ? 'Sent ✓' : 'Invite'),
-                                    style: GoogleFonts.outfit(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 12),
+                    ],
                     Row(
                       children: [
                         Expanded(
@@ -6244,7 +6830,8 @@ class _SportsMatchSetupSheetState extends State<_SportsMatchSetupSheet> {
                               sports.startHostedMatch(fillEmptyWithBots: true);
                               Navigator.of(context).pop();
                             },
-                            icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                            icon:
+                                const Icon(Icons.play_arrow_rounded, size: 20),
                             label: Text(
                               activeMatch.openSlotCount > 0
                                   ? 'Start (Fill ${activeMatch.openSlotCount} Bot${activeMatch.openSlotCount > 1 ? 's' : ''})'

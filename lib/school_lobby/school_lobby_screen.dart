@@ -16,6 +16,7 @@ import 'lobby_presence_service.dart';
 import 'lobby_radio_service.dart';
 import 'lobby_shop_service.dart';
 import 'lobby_sports_engine.dart';
+import 'lobby_sports_lan_service.dart';
 import 'school_lobby_atmosphere.dart';
 import 'school_lobby_avatar.dart';
 import 'school_lobby_config.dart';
@@ -83,8 +84,10 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
   // Camera & Viewport state
   Offset _cameraCenter = kPlayerSpawnPoint;
   double _cameraZoom = 1.2;
+  double _cameraRotationRad = 0.0;
   bool _userAdjustedZoom = false;
   Size _lastViewportSize = Size.zero;
+  Size _lastCanvasViewportSize = Size.zero;
   bool _showMiniMap = true;
   bool _forcedLandscape = false;
   bool _showOfflineBots = false;
@@ -172,7 +175,7 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       _loading = false;
     });
 
-    // Wire casual P2P Sports Complex match XP rewards (strictly protected against XP farming!)
+    // Wire casual P2P Sports Complex match celebration (strictly 0 XP — casual fun only!)
     LobbySportsMatchService.instance.configureLocalIdentity(
       userId: widget.session.id,
       nickname: savedNickname,
@@ -180,25 +183,19 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     );
     LobbySportsMatchService.instance.onLocalMatchFinished =
         (finishedMatch, localWon) {
-      final baseXp = localWon ? 8 : 3;
-      unawaited(() async {
-        final res = await LobbyDataService.instance.awardSportsMatchXp(xp: baseXp);
-        if (!mounted) return;
-        final msg = res.xpGranted > 0
-            ? (localWon
-                ? '🏆 Victory in ${finishedMatch.mode.label}! +${res.xpGranted} Sports XP!'
-                : '🤝 Good game in ${finishedMatch.mode.label}! +${res.xpGranted} Sportsmanship XP!')
-            : (res.capReason ?? '🤝 Great match in ${finishedMatch.mode.label}!');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg),
-            backgroundColor:
-                localWon ? const Color(0xFF065F46) : const Color(0xFF1E3A8A),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }());
+      if (!mounted) return;
+      final msg = localWon
+          ? '🏆 Victory in ${finishedMatch.mode.label}! Great match!'
+          : '🤝 Good game in ${finishedMatch.mode.label}! Tap Rematch to play again!';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor:
+              localWon ? const Color(0xFF065F46) : const Color(0xFF1E3A8A),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
     };
 
     // Arm Level-Up Celebration listener (triggers PixelFX Level-Up Character Act on any level gain!)
@@ -632,6 +629,16 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     return Offset(clampedX, clampedY);
   }
 
+  Offset _screenInputToWorldInput(Offset screenVec, double rotRad) {
+    if (rotRad.abs() <= 0.001 || screenVec == Offset.zero) return screenVec;
+    final c = math.cos(-rotRad);
+    final s = math.sin(-rotRad);
+    return Offset(
+      screenVec.dx * c - screenVec.dy * s,
+      screenVec.dx * s + screenVec.dy * c,
+    );
+  }
+
   Offset _readKeyboardVector() {
     var dx = 0.0;
     var dy = 0.0;
@@ -833,16 +840,21 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       }
     }
 
-    // 1. Determine movement vector: Keyboard / Joystick overrides Tap-to-Walk path
+    // 1. Determine movement vector: Keyboard / Joystick overrides Tap-to-Walk path.
+    //    During Vertical Sports Match View, rotate screen-space joystick/WASD by `-_cameraRotationRad`
+    //    so UP always moves toward the net and LEFT/RIGHT always move screen-left/screen-right!
     final kbVec = _readKeyboardVector();
     final manualVec =
         _joystickVector != Offset.zero ? _joystickVector : kbVec;
+    final sportsWorldMove = activeSportsMatch != null
+        ? _screenInputToWorldInput(manualVec, _cameraRotationRad)
+        : Offset.zero;
 
     // 1a. Tick 60 FPS Unity-grade 2.5D Casual Sports Complex Match Engine!
     final sportsMoved = _currentRoom == LobbyRoomId.sportsComplex &&
         sportsSvc.tick(
           dt,
-          localMoveInput: activeSportsMatch != null ? manualVec : Offset.zero,
+          localMoveInput: sportsWorldMove,
         );
 
     var moveDelta = Offset.zero;
@@ -928,34 +940,50 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
     final wasWalking = _playerIsWalking;
     _playerIsWalking = walking;
 
-    // 2. Smooth Camera Rig (Unity `craft-game-floors` safe-area framing):
-    //    Reserves explicit top screen margin for the slim scoreboard HUD and bottom margin
-    //    for thumb controls so ZERO pixels of the active court are EVER blocked by the score UI!
+    // 2. Smooth Vertical Sports Camera Rig (Unity `craft-game-floors` safe-area framing):
+    //    Rotates the active court into a Vertical View (`±90°`, YOUR team always at the bottom facing UP,
+    //    opponent at the top, net horizontal across mid-court) inside the clear viewport strictly BELOW
+    //    the dedicated top scoreboard bar — ZERO score overlap on ANY phone or tablet!
     final prevCamera = _cameraCenter;
     final prevZoom = _cameraZoom;
-    if (activeSportsMatch != null && !_lastViewportSize.isEmpty) {
-      final court = activeSportsMatch.courtBounds.inflate(40.0);
-      const topHudReservePx = 54.0;
-      const bottomControlsReservePx = 30.0;
-      final availW = math.max(180.0, _lastViewportSize.width - 28.0);
+    final prevRot = _cameraRotationRad;
+    final activeCanvasSize = _lastCanvasViewportSize.isEmpty
+        ? _lastViewportSize
+        : _lastCanvasViewportSize;
+    if (activeSportsMatch != null && !activeCanvasSize.isEmpty) {
+      final localTeam = sportsSvc.localPlayerSlot?.team ?? 0;
+      final targetRot = localTeam == 1 ? (math.pi / 2) : (-math.pi / 2);
+      _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, targetRot, 0.22)!;
+
+      final court = activeSportsMatch.courtBounds.inflate(32.0);
+      final isLandCanvas = activeCanvasSize.width > activeCanvasSize.height;
+      // Reserve clean bottom band for joystick & Unity skill buttons so baseline stays fully visible!
+      final bottomControlsReservePx = isLandCanvas ? 44.0 : 124.0;
+      final availW = math.max(160.0, activeCanvasSize.width - 20.0);
       final availH = math.max(
-        140.0,
-        _lastViewportSize.height - topHudReservePx - bottomControlsReservePx,
+        170.0,
+        activeCanvasSize.height - bottomControlsReservePx - 14.0,
       );
-      final fitX = availW / court.width;
-      final fitY = availH / court.height;
-      final targetCourtZoom = math.min(fitX, fitY).clamp(1.10, 2.25);
-      // Shift camera target slightly UP in world space so the court renders cleanly BELOW the top HUD bar!
-      final verticalShiftWorld =
-          (topHudReservePx - bottomControlsReservePx) / (2.0 * targetCourtZoom);
-      final targetCenter = Offset(
-        court.center.dx,
-        court.center.dy - verticalShiftWorld,
+      // In Vertical View (`±90°`), world `court.height` spans Screen Width and `court.width` spans Screen Height!
+      final fitX = availW / court.height;
+      final fitY = availH / court.width;
+      final targetCourtZoom = math.min(fitX, fitY).clamp(0.82, 2.25);
+
+      // Shift court slightly UP inside the canvas (away from bottom thumb controls) along Screen-UP (`worldUp`)!
+      final worldUp = Offset(
+        -math.sin(targetRot),
+        -math.cos(targetRot),
       );
-      _cameraZoom = ui.lerpDouble(_cameraZoom, targetCourtZoom, 0.14)!;
+      final shiftWorld = (bottomControlsReservePx * 0.46) / targetCourtZoom;
+      final targetCenter = court.center - worldUp * shiftWorld;
+      _cameraZoom = ui.lerpDouble(_cameraZoom, targetCourtZoom, 0.16)!;
       _cameraCenter =
-          Offset.lerp(_cameraCenter, targetCenter, 0.16) ?? targetCenter;
+          Offset.lerp(_cameraCenter, targetCenter, 0.18) ?? targetCenter;
     } else {
+      if (_cameraRotationRad.abs() > 0.004) {
+        _cameraRotationRad = ui.lerpDouble(_cameraRotationRad, 0.0, 0.22)!;
+        if (_cameraRotationRad.abs() <= 0.004) _cameraRotationRad = 0.0;
+      }
       if (!_userAdjustedZoom && !_lastViewportSize.isEmpty) {
         final isLand = _lastViewportSize.width > _lastViewportSize.height;
         final shortest =
@@ -971,7 +999,8 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
           Offset.lerp(_cameraCenter, desiredCamera, 0.16) ?? desiredCamera;
     }
     final cameraMoved = (_cameraCenter - prevCamera).distanceSquared > 0.04 ||
-        (_cameraZoom - prevZoom).abs() > 0.002;
+        (_cameraZoom - prevZoom).abs() > 0.002 ||
+        (_cameraRotationRad - prevRot).abs() > 0.002;
 
     // 3. Advance 10 FPS sprite animation counter & visual effects
     _frameCounter++;
@@ -1412,6 +1441,14 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
       localNickname: _playerNickname,
       localLook: _playerLook,
       initialSport: initialSport,
+      onOpenGearShop: () {
+        final cat = initialSport == PlayerSportActivity.tableTennis
+            ? 'sport_table_tennis'
+            : (initialSport == PlayerSportActivity.sepakTakraw
+                ? 'sport_sepak_takraw'
+                : 'sport_badminton');
+        _openCampusShop(initialCategory: cat);
+      },
     );
   }
 
@@ -2486,15 +2523,37 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                 if (event is KeyDownEvent) {
                   _pressedKeys.add(event.logicalKey);
                   if (activeSportsMatch != null) {
+                    final screenVec = _joystickVector != Offset.zero
+                        ? _joystickVector
+                        : _readKeyboardVector();
+                    final worldAim = _screenInputToWorldInput(
+                      screenVec,
+                      _cameraRotationRad,
+                    );
                     if (event.logicalKey == LogicalKeyboardKey.space ||
                         event.logicalKey == LogicalKeyboardKey.keyE) {
-                      sportsSvc.triggerLocalSwing(isPower: false);
+                      sportsSvc.triggerLocalSkill(
+                        skill: SportsSkillType.normal,
+                        aimInput: worldAim,
+                      );
                     } else if (event.logicalKey ==
                             LogicalKeyboardKey.shiftLeft ||
                         event.logicalKey == LogicalKeyboardKey.shiftRight ||
                         event.logicalKey == LogicalKeyboardKey.keyF ||
                         event.logicalKey == LogicalKeyboardKey.keyK) {
-                      sportsSvc.triggerLocalSwing(isPower: true);
+                      sportsSvc.triggerLocalSkill(
+                        skill: SportsSkillType.power,
+                        aimInput: worldAim,
+                      );
+                    } else if (event.logicalKey == LogicalKeyboardKey.keyQ ||
+                        event.logicalKey == LogicalKeyboardKey.keyR) {
+                      sportsSvc.triggerLocalSkill(
+                        skill: SportsSkillType.special,
+                        aimInput: worldAim,
+                      );
+                    } else if (event.logicalKey == LogicalKeyboardKey.keyC ||
+                        event.logicalKey == LogicalKeyboardKey.keyL) {
+                      sportsSvc.triggerLocalDash(worldAim);
                     }
                   } else if (event.logicalKey == LogicalKeyboardKey.keyE ||
                       event.logicalKey == LogicalKeyboardKey.space) {
@@ -2523,76 +2582,121 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                         ],
                       ),
                     )
-                  : Stack(
-                      fit: StackFit.expand,
+                  : Column(
                       children: [
-                        // 1. Full-Screen 2D Pixel Canvas
-                        Positioned.fill(
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final viewportSize = Size(
-                                constraints.maxWidth,
-                                constraints.maxHeight,
-                              );
-                              return GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTapUp: (d) =>
-                                    _handleCanvasTapUp(d, viewportSize),
-                                child: ValueListenableBuilder<int>(
-                                  valueListenable: _worldRepaintTick,
-                                  builder: (context, _, __) => CustomPaint(
-                                    size: viewportSize,
-                                    painter: SchoolLobbyCanvasPainter(
-                                      repaint: _worldRepaintTick,
-                                      assets: _assets!,
-                                      playerSheet: _playerSheet,
-                                      playerPos: _playerPos,
-                                      playerFacing: _playerFacing,
-                                      playerIsWalking: _playerIsWalking,
-                                      animTick: _animTick,
-                                      playerName: _playerNickname,
-                                      isFaculty: widget.session.isFaculty,
-                                      equippedBadgeIcon: equippedBadgeIcon,
-                                      waveBubbleProgress: _waveBubbleProgress,
-                                      cameraCenter: _cameraCenter,
-                                      cameraZoom: _cameraZoom,
-                                      activePath: _activePath,
-                                      tapPulseTarget: _tapPulseTarget,
-                                      tapPulseProgress: _tapPulseProgress,
-                                      highlightedZone: _highlightedZone,
-                                      subjectChests: service.subjectChests,
-                                      smallChestRemainingSec:
-                                          smallChestRemainingSec,
-                                      isDarkMode: isDarkMode,
-                                      currentRoom: _currentRoom,
-                                      playerRestState: _playerRestState,
-                                      playerThoughtText: _playerThoughtText,
-                                      activePeerThoughts: _activePeerThoughts,
-                                      remotePlayers: remotePlayersInRoom,
-                                      showOfflineClassmates: _showOfflineBots,
-                                      roomOccupancyCounts: roomOccupancyCounts,
-                                      precomputedActiveZones: _cachedZones,
-                                      localAssignedDeskSpotId:
-                                          _myAssignedDeskSpotId,
-                                      worldTimeSec: _worldTimeSec,
-                                      daylightState: _daylightState,
-                                      playerSportActivity: _playerSportActivity,
-                                      playerSportSide: _playerSportSide,
-                                      playerTreatId:
-                                          service.progress.hasActiveTreat
-                                              ? service.progress.activeTreatId
-                                              : null,
-                                      playerTreatRemainingFraction: service
-                                          .progress.treatRemainingFraction,
-                                      levelUpAnimProgress: _levelUpAnimProgress,
-                                      levelUpDisplayLevel: _levelUpDisplayLevel,
+                        // Dedicated Top Scoreboard Bar strictly OUTSIDE the court viewport during active matches (ZERO court overlap!)
+                        if (activeSportsMatch != null)
+                          Container(
+                            width: double.infinity,
+                            color: const Color(0xFF090E1A),
+                            child: SafeArea(
+                              bottom: false,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 4, 8, 5),
+                                child: Center(
+                                  child: _SportsMatchScoreboardHud(
+                                    match: activeSportsMatch,
+                                    isHost: sportsSvc.isLocalHost,
+                                    onOpenInviteLobby: () =>
+                                        _openSportsMatchModal(
+                                      initialSport: activeSportsMatch.sport,
                                     ),
+                                    onRematch: () => sportsSvc.restartRematch(),
+                                    onLeaveMatch: () =>
+                                        sportsSvc.leaveCurrentMatch(),
                                   ),
                                 ),
-                              );
-                            },
+                              ),
+                            ),
                           ),
-                        ),
+                        Expanded(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              // 1. Full-Screen 2D Pixel Canvas (Vertical Court View during active Sports matches!)
+                              Positioned.fill(
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final viewportSize = Size(
+                                      constraints.maxWidth,
+                                      constraints.maxHeight,
+                                    );
+                                    _lastCanvasViewportSize = viewportSize;
+                                    return GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTapUp: (d) =>
+                                          _handleCanvasTapUp(d, viewportSize),
+                                      child: ValueListenableBuilder<int>(
+                                        valueListenable: _worldRepaintTick,
+                                        builder: (context, _, __) =>
+                                            CustomPaint(
+                                          size: viewportSize,
+                                          painter: SchoolLobbyCanvasPainter(
+                                            repaint: _worldRepaintTick,
+                                            assets: _assets!,
+                                            playerSheet: _playerSheet,
+                                            playerPos: _playerPos,
+                                            playerFacing: _playerFacing,
+                                            playerIsWalking: _playerIsWalking,
+                                            animTick: _animTick,
+                                            playerName: _playerNickname,
+                                            isFaculty: widget.session.isFaculty,
+                                            equippedBadgeIcon:
+                                                equippedBadgeIcon,
+                                            waveBubbleProgress:
+                                                _waveBubbleProgress,
+                                            cameraCenter: _cameraCenter,
+                                            cameraZoom: _cameraZoom,
+                                            cameraRotationRad:
+                                                _cameraRotationRad,
+                                            activePath: _activePath,
+                                            tapPulseTarget: _tapPulseTarget,
+                                            tapPulseProgress: _tapPulseProgress,
+                                            highlightedZone: _highlightedZone,
+                                            subjectChests:
+                                                service.subjectChests,
+                                            smallChestRemainingSec:
+                                                smallChestRemainingSec,
+                                            isDarkMode: isDarkMode,
+                                            currentRoom: _currentRoom,
+                                            playerRestState: _playerRestState,
+                                            playerThoughtText:
+                                                _playerThoughtText,
+                                            activePeerThoughts:
+                                                _activePeerThoughts,
+                                            remotePlayers: remotePlayersInRoom,
+                                            showOfflineClassmates:
+                                                _showOfflineBots,
+                                            roomOccupancyCounts:
+                                                roomOccupancyCounts,
+                                            precomputedActiveZones:
+                                                _cachedZones,
+                                            localAssignedDeskSpotId:
+                                                _myAssignedDeskSpotId,
+                                            worldTimeSec: _worldTimeSec,
+                                            daylightState: _daylightState,
+                                            playerSportActivity:
+                                                _playerSportActivity,
+                                            playerSportSide: _playerSportSide,
+                                            playerTreatId:
+                                                service.progress.hasActiveTreat
+                                                    ? service
+                                                        .progress.activeTreatId
+                                                    : null,
+                                            playerTreatRemainingFraction:
+                                                service.progress
+                                                    .treatRemainingFraction,
+                                            levelUpAnimProgress:
+                                                _levelUpAnimProgress,
+                                            levelUpDisplayLevel:
+                                                _levelUpDisplayLevel,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
 
                         // 2. Clean Top-Left Profile HUD (hidden while playing an active Sports Court match so Scoreboard never overlaps on narrow phones!)
                         if (activeSportsMatch == null)
@@ -2860,68 +2964,141 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                     ),
                                   ],
 
-                                  // Sports Complex "Invite to Play" Quick Button (#3)
+                                  // Sports Complex "Invite to Play" + "🏸 Gear Shop" Quick Row
                                   if (_currentRoom ==
                                           LobbyRoomId.sportsComplex &&
                                       (activeSportsMatch == null ||
                                           activeSportsMatch.phase ==
                                               SportsMatchPhase.lobby)) ...[
                                     const SizedBox(height: 6),
-                                    Material(
-                                      color: Colors.transparent,
-                                      child: InkWell(
-                                        key: const ValueKey(
-                                            'sports_invite_to_play_button'),
-                                        onTap: () => _openSportsMatchModal(),
-                                        borderRadius: BorderRadius.circular(14),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 11, vertical: 7),
-                                          decoration: BoxDecoration(
-                                            gradient: const LinearGradient(
-                                              colors: [
-                                                Color(0xFF0284C7),
-                                                Color(0xFF10B981),
-                                              ],
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            key: const ValueKey(
+                                                'sports_invite_to_play_button'),
+                                            onTap: () =>
+                                                _openSportsMatchModal(),
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 11,
+                                                      vertical: 7),
+                                              decoration: BoxDecoration(
+                                                gradient: const LinearGradient(
+                                                  colors: [
+                                                    Color(0xFF0284C7),
+                                                    Color(0xFF10B981),
+                                                  ],
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                border: Border.all(
+                                                  color:
+                                                      const Color(0xFFBAE6FD),
+                                                  width: 1.3,
+                                                ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                            alpha: 0.38),
+                                                    blurRadius: 8,
+                                                    offset: const Offset(0, 3),
+                                                  ),
+                                                ],
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(
+                                                    Icons
+                                                        .person_add_alt_1_rounded,
+                                                    color: Colors.white,
+                                                    size: 15,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    activeSportsMatch != null
+                                                        ? 'Invite / Start Match'
+                                                        : 'Invite to Play',
+                                                    style: GoogleFonts.outfit(
+                                                      color: Colors.white,
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            key: const ValueKey(
+                                                'sports_gear_shop_button'),
+                                            onTap: () => _openCampusShop(
+                                              initialCategory:
+                                                  'sport_badminton',
                                             ),
                                             borderRadius:
                                                 BorderRadius.circular(14),
-                                            border: Border.all(
-                                              color: const Color(0xFFBAE6FD),
-                                              width: 1.3,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black
-                                                    .withValues(alpha: 0.38),
-                                                blurRadius: 8,
-                                                offset: const Offset(0, 3),
-                                              ),
-                                            ],
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(
-                                                Icons.person_add_alt_1_rounded,
-                                                color: Colors.white,
-                                                size: 15,
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                activeSportsMatch != null
-                                                    ? 'Invite / Start Match'
-                                                    : 'Invite to Play',
-                                                style: GoogleFonts.outfit(
-                                                  color: Colors.white,
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w800,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 7),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xEB0F172A),
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                border: Border.all(
+                                                  color:
+                                                      const Color(0xFFFACC15),
+                                                  width: 1.3,
                                                 ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                            alpha: 0.38),
+                                                    blurRadius: 8,
+                                                    offset: const Offset(0, 3),
+                                                  ),
+                                                ],
                                               ),
-                                            ],
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Text(
+                                                    '🏸',
+                                                    style:
+                                                        TextStyle(fontSize: 13),
+                                                  ),
+                                                  const SizedBox(width: 5),
+                                                  Text(
+                                                    'Gear Shop',
+                                                    style: GoogleFonts.outfit(
+                                                      color: const Color(
+                                                          0xFFFEF08A),
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                      ),
+                                      ],
                                     ),
                                   ],
 
@@ -3028,30 +3205,6 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                             ),
                           ),
 
-                        // 3b. Slim Top-Edge Active Sports Match Scoreboard Ribbon (zero court overlap!)
-                        if (activeSportsMatch != null)
-                          Positioned(
-                            top: 2,
-                            left: 8,
-                            right: 8,
-                            child: SafeArea(
-                              bottom: false,
-                              child: Center(
-                                child: _SportsMatchScoreboardHud(
-                                  match: activeSportsMatch,
-                                  isHost: sportsSvc.isLocalHost,
-                                  onOpenInviteLobby: () =>
-                                      _openSportsMatchModal(
-                                    initialSport: activeSportsMatch.sport,
-                                  ),
-                                  onRematch: () => sportsSvc.restartRematch(),
-                                  onLeaveMatch: () =>
-                                      sportsSvc.leaveCurrentMatch(),
-                                ),
-                              ),
-                            ),
-                          ),
-
                         // 3c. Incoming P2P Sports Complex Match Invite Banner (placed cleanly above bottom controls — zero overlap with Top HUD!)
                         if (pendingInvites.isNotEmpty &&
                             activeSportsMatch == null)
@@ -3129,19 +3282,60 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                   : 1.0,
                               alignment: Alignment.bottomRight,
                               child: activeSportsMatch != null
-                                  ? _SportsMatchActionButtons(
-                                      sport: activeSportsMatch.sport,
-                                      isPlaying: activeSportsMatch.phase ==
-                                          SportsMatchPhase.playing,
-                                      onHit: () {
-                                        HapticFeedback.lightImpact();
-                                        sportsSvc.triggerLocalSwing(
-                                            isPower: false);
-                                      },
-                                      onPowerShot: () {
-                                        HapticFeedback.mediumImpact();
-                                        sportsSvc.triggerLocalSwing(
-                                            isPower: true);
+                                  ? ValueListenableBuilder<int>(
+                                      valueListenable: _worldRepaintTick,
+                                      builder: (_, __, ___) {
+                                        final localSlot =
+                                            sportsSvc.localPlayerSlot;
+                                        Offset currentWorldAim() {
+                                          final screenVec =
+                                              _joystickVector != Offset.zero
+                                                  ? _joystickVector
+                                                  : _readKeyboardVector();
+                                          return _screenInputToWorldInput(
+                                            screenVec,
+                                            _cameraRotationRad,
+                                          );
+                                        }
+
+                                        return _SportsMatchActionButtons(
+                                          sport: activeSportsMatch.sport,
+                                          isPlaying: activeSportsMatch.phase ==
+                                              SportsMatchPhase.playing,
+                                          powerCooldown:
+                                              localSlot?.powerCooldown ?? 0.0,
+                                          specialCooldown:
+                                              localSlot?.specialCooldown ?? 0.0,
+                                          dashCooldown:
+                                              localSlot?.dashCooldown ?? 0.0,
+                                          onHit: () {
+                                            HapticFeedback.lightImpact();
+                                            sportsSvc.triggerLocalSkill(
+                                              skill: SportsSkillType.normal,
+                                              aimInput: currentWorldAim(),
+                                            );
+                                          },
+                                          onPowerShot: () {
+                                            HapticFeedback.mediumImpact();
+                                            sportsSvc.triggerLocalSkill(
+                                              skill: SportsSkillType.power,
+                                              aimInput: currentWorldAim(),
+                                            );
+                                          },
+                                          onSpecialSkill: () {
+                                            HapticFeedback.heavyImpact();
+                                            sportsSvc.triggerLocalSkill(
+                                              skill: SportsSkillType.special,
+                                              aimInput: currentWorldAim(),
+                                            );
+                                          },
+                                          onDash: () {
+                                            HapticFeedback.selectionClick();
+                                            sportsSvc.triggerLocalDash(
+                                              currentWorldAim(),
+                                            );
+                                          },
+                                        );
                                       },
                                     )
                                   : SchoolLobbyInteractCluster(
@@ -3178,6 +3372,9 @@ class _SchoolLobbyScreenState extends State<SchoolLobbyScreen> {
                                       }),
                                     ),
                             ),
+                          ),
+                        ),
+                            ],
                           ),
                         ),
                       ],
@@ -3585,6 +3782,7 @@ class _SportsMatchScoreboardHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isLan = match.connectionMode == SportsConnectionMode.localWifiLan;
     final statusText = match.phase == SportsMatchPhase.lobby
         ? 'LOBBY • ${match.humanPlayerCount}/${match.mode.maxPlayers}'
         : (match.phase == SportsMatchPhase.finished
@@ -3595,12 +3793,13 @@ class _SportsMatchScoreboardHud extends StatelessWidget {
 
     return Container(
       key: const ValueKey('sports_match_scoreboard_hud'),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: const Color(0xCC0F172A),
+        color: const Color(0xFF0F172A),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: const Color(0xFF38BDF8).withValues(alpha: 0.72),
+          color: (isLan ? const Color(0xFF10B981) : const Color(0xFF38BDF8))
+              .withValues(alpha: 0.78),
           width: 1.2,
         ),
         boxShadow: [
@@ -3611,117 +3810,147 @@ class _SportsMatchScoreboardHud extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(match.mode.emoji, style: const TextStyle(fontSize: 13)),
-          const SizedBox(width: 5),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0284C7).withValues(alpha: 0.28),
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(color: const Color(0xFF38BDF8), width: 1.0),
-            ),
-            child: Text(
-              'BLUE ${match.scoreA}',
-              style: GoogleFonts.outfit(
-                color: const Color(0xFFBAE6FD),
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            child: Text(
-              '${match.mode.formatBadge} • $statusText',
-              style: GoogleFonts.outfit(
-                color: const Color(0xFFFEF08A),
-                fontSize: 9.5,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-            decoration: BoxDecoration(
-              color: const Color(0xFFD97706).withValues(alpha: 0.28),
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(color: const Color(0xFFFACC15), width: 1.0),
-            ),
-            child: Text(
-              '${match.scoreB} GOLD',
-              style: GoogleFonts.outfit(
-                color: const Color(0xFFFEF08A),
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-          if (match.phase == SportsMatchPhase.lobby && isHost) ...[
-            const SizedBox(width: 6),
-            InkWell(
-              onTap: onOpenInviteLobby,
-              borderRadius: BorderRadius.circular(99),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981),
-                  borderRadius: BorderRadius.circular(99),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: (isLan
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFF38BDF8))
+                    .withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: isLan
+                      ? const Color(0xFF34D399)
+                      : const Color(0xFF38BDF8),
+                  width: 0.9,
                 ),
-                child: Text(
-                  'Start / Invite',
-                  style: GoogleFonts.outfit(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
+              ),
+              child: Text(
+                isLan ? '📶 LAN' : '🌐 ONLINE',
+                style: GoogleFonts.outfit(
+                  color: isLan
+                      ? const Color(0xFF6EE7B7)
+                      : const Color(0xFFBAE6FD),
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(match.mode.emoji, style: const TextStyle(fontSize: 13)),
+            const SizedBox(width: 5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0284C7).withValues(alpha: 0.28),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: const Color(0xFF38BDF8), width: 1.0),
+              ),
+              child: Text(
+                'BLUE ${match.scoreA}',
+                style: GoogleFonts.outfit(
+                  color: const Color(0xFFBAE6FD),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              child: Text(
+                '${match.mode.formatBadge} • $statusText',
+                style: GoogleFonts.outfit(
+                  color: const Color(0xFFFEF08A),
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD97706).withValues(alpha: 0.28),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: const Color(0xFFFACC15), width: 1.0),
+              ),
+              child: Text(
+                '${match.scoreB} GOLD',
+                style: GoogleFonts.outfit(
+                  color: const Color(0xFFFEF08A),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            if (match.phase == SportsMatchPhase.lobby && isHost) ...[
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: onOpenInviteLobby,
+                borderRadius: BorderRadius.circular(99),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    'Start / Invite',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ] else if (match.phase == SportsMatchPhase.finished && isHost) ...[
-            const SizedBox(width: 6),
+            ] else if (match.phase == SportsMatchPhase.finished && isHost) ...[
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: onRematch,
+                borderRadius: BorderRadius.circular(99),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFACC15),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    'Rematch',
+                    style: GoogleFonts.outfit(
+                      color: Colors.black,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: 5),
             InkWell(
-              onTap: onRematch,
+              onTap: onLeaveMatch,
               borderRadius: BorderRadius.circular(99),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFACC15),
-                  borderRadius: BorderRadius.circular(99),
+                  color: const Color(0xFF991B1B).withValues(alpha: 0.78),
+                  shape: BoxShape.circle,
                 ),
-                child: Text(
-                  'Rematch',
-                  style: GoogleFonts.outfit(
-                    color: Colors.black,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                  ),
+                child: const Icon(
+                  Icons.close_rounded,
+                  color: Colors.white,
+                  size: 13,
                 ),
               ),
             ),
           ],
-          const SizedBox(width: 5),
-          InkWell(
-            onTap: onLeaveMatch,
-            borderRadius: BorderRadius.circular(99),
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: const Color(0xFF991B1B).withValues(alpha: 0.78),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.close_rounded,
-                color: Colors.white,
-                size: 13,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -3809,128 +4038,184 @@ class _IncomingSportsInviteBanner extends StatelessWidget {
 class _SportsMatchActionButtons extends StatelessWidget {
   final PlayerSportActivity sport;
   final bool isPlaying;
+  final double powerCooldown;
+  final double specialCooldown;
+  final double dashCooldown;
   final VoidCallback onHit;
   final VoidCallback onPowerShot;
+  final VoidCallback onSpecialSkill;
+  final VoidCallback onDash;
 
   const _SportsMatchActionButtons({
     required this.sport,
     required this.isPlaying,
+    this.powerCooldown = 0.0,
+    this.specialCooldown = 0.0,
+    this.dashCooldown = 0.0,
     required this.onHit,
     required this.onPowerShot,
+    required this.onSpecialSkill,
+    required this.onDash,
   });
+
+  Widget _buildSkillButton({
+    required Key buttonKey,
+    required double size,
+    required List<Color> gradientColors,
+    required Color glowColor,
+    required String label,
+    required Widget icon,
+    required double cooldownSec,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    final onCd = cooldownSec > 0.05;
+    final canTap = enabled && !onCd;
+    return Opacity(
+      opacity: canTap ? 1.0 : 0.56,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: buttonKey,
+          onTap: canTap ? onTap : null,
+          borderRadius: BorderRadius.circular(99),
+          child: Container(
+            width: size,
+            height: size,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: gradientColors,
+              ),
+              border: Border.all(
+                color: onCd ? Colors.white38 : Colors.white,
+                width: size >= 74 ? 2.2 : 1.7,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: glowColor.withValues(alpha: canTap ? 0.48 : 0.16),
+                  blurRadius: size >= 74 ? 14 : 9,
+                ),
+              ],
+            ),
+            child: onCd
+                ? Text(
+                    '${cooldownSec.toStringAsFixed(1)}s',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontSize: size >= 74 ? 13 : 11,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      icon,
+                      const SizedBox(height: 1),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          color: Colors.white,
+                          fontSize: size >= 74 ? 9.5 : 8.2,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final hitLabel = sport == PlayerSportActivity.sepakTakraw
-        ? 'KICK / SET'
-        : (sport == PlayerSportActivity.badminton ? 'CLEAR / HIT' : 'RETURN');
-    final powerLabel = sport == PlayerSportActivity.sepakTakraw
-        ? 'SPIKE!'
-        : (sport == PlayerSportActivity.badminton ? 'SMASH!' : 'SPIN!');
-
-    return Row(
+    final labels = sportsSkillLabelsFor(sport);
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Opacity(
-          opacity: isPlaying ? 1.0 : 0.55,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              key: const ValueKey('sports_hit_button'),
-              onTap: isPlaying ? onHit : null,
-              borderRadius: BorderRadius.circular(99),
-              child: Container(
-                width: 72,
-                height: 72,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF0EA5E9), Color(0xFF0369A1)],
-                  ),
-                  border: Border.all(color: Colors.white, width: 2.0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.45),
-                      blurRadius: 12,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      sport == PlayerSportActivity.sepakTakraw
-                          ? Icons.sports_volleyball_rounded
-                          : Icons.sports_tennis_rounded,
-                      color: Colors.white,
-                      size: 22,
-                    ),
-                    Text(
-                      hitLabel,
-                      style: GoogleFonts.outfit(
-                        color: Colors.white,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
+        // Upper tactical skill row: Quick-Step DASH + Sport Special Skill (`NET DROP` / `CURVE SPIN` / `DIVE SAVE`)
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildSkillButton(
+              buttonKey: const ValueKey('sports_dash_button'),
+              size: 56,
+              gradientColors: const [Color(0xFF8B5CF6), Color(0xFF4338CA)],
+              glowColor: const Color(0xFF8B5CF6),
+              label: 'DASH',
+              icon: const Icon(
+                Icons.double_arrow_rounded,
+                color: Colors.white,
+                size: 18,
               ),
+              cooldownSec: dashCooldown,
+              enabled: isPlaying,
+              onTap: onDash,
             ),
-          ),
+            const SizedBox(width: 10),
+            _buildSkillButton(
+              buttonKey: const ValueKey('sports_special_button'),
+              size: 62,
+              gradientColors: const [Color(0xFF10B981), Color(0xFF0F766E)],
+              glowColor: const Color(0xFF10B981),
+              label: labels.specialLabel,
+              icon: Text(
+                labels.specialEmoji,
+                style: const TextStyle(fontSize: 17),
+              ),
+              cooldownSec: specialCooldown,
+              enabled: isPlaying,
+              onTap: onSpecialSkill,
+            ),
+          ],
         ),
-        const SizedBox(width: 12),
-        Opacity(
-          opacity: isPlaying ? 1.0 : 0.55,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              key: const ValueKey('sports_power_button'),
-              onTap: isPlaying ? onPowerShot : null,
-              borderRadius: BorderRadius.circular(99),
-              child: Container(
-                width: 82,
-                height: 82,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFFFACC15), Color(0xFFEA580C)],
-                  ),
-                  border: Border.all(color: Colors.white, width: 2.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFF59E0B).withValues(alpha: 0.52),
-                      blurRadius: 14,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.flash_on_rounded,
-                      color: Colors.white,
-                      size: 26,
-                    ),
-                    Text(
-                      powerLabel,
-                      style: GoogleFonts.outfit(
-                        color: Colors.white,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
+        const SizedBox(height: 8),
+        // Primary bottom thumb arc: Normal Aimed Shot + Hero Power Smash / Roll Spike / Topspin!
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildSkillButton(
+              buttonKey: const ValueKey('sports_hit_button'),
+              size: 68,
+              gradientColors: const [Color(0xFF0EA5E9), Color(0xFF0369A1)],
+              glowColor: const Color(0xFF0EA5E9),
+              label: labels.normalLabel,
+              icon: Icon(
+                sport == PlayerSportActivity.sepakTakraw
+                    ? Icons.sports_volleyball_rounded
+                    : Icons.sports_tennis_rounded,
+                color: Colors.white,
+                size: 21,
               ),
+              cooldownSec: 0.0,
+              enabled: isPlaying,
+              onTap: onHit,
             ),
-          ),
+            const SizedBox(width: 10),
+            _buildSkillButton(
+              buttonKey: const ValueKey('sports_power_button'),
+              size: 76,
+              gradientColors: const [Color(0xFFFACC15), Color(0xFFEA580C)],
+              glowColor: const Color(0xFFF59E0B),
+              label: labels.powerLabel,
+              icon: const Icon(
+                Icons.flash_on_rounded,
+                color: Colors.white,
+                size: 25,
+              ),
+              cooldownSec: powerCooldown,
+              enabled: isPlaying,
+              onTap: onPowerShot,
+            ),
+          ],
         ),
       ],
     );
