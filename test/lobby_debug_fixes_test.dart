@@ -9,6 +9,7 @@ import 'package:student_portal_app/school_lobby/lobby_exam_bank.dart';
 import 'package:student_portal_app/school_lobby/lobby_moderation_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_presence_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_radio_service.dart';
+import 'package:student_portal_app/school_lobby/lobby_shop_service.dart';
 import 'package:student_portal_app/school_lobby/lobby_sports_engine.dart';
 import 'package:student_portal_app/school_lobby/lobby_sports_lan_service.dart';
 import 'package:student_portal_app/school_lobby/school_lobby_avatar.dart';
